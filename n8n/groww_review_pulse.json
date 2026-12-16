@@ -1,0 +1,1877 @@
+{
+  "name": "Groww Review Pulse",
+  "nodes": [
+    {
+      "id": "c7add822-3b71-4b05-a4f5-4ea8e315ee90",
+      "name": "Run now (form)",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        -100
+      ],
+      "webhookId": "0b59d20d-67b4-421c-a1ce-ce805ad709ba",
+      "parameters": {
+        "formTitle": "Groww Weekly Review Pulse",
+        "formDescription": "Analyses recent Groww Play Store reviews, writes the weekly pulse and a fee explainer, and asks you to approve before anything is written to Google Docs or Gmail.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Weeks to analyse",
+              "fieldType": "number",
+              "defaultValue": "12",
+              "placeholder": "8 to 12",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "buttonLabel": "Start analysis"
+        }
+      }
+    },
+    {
+      "id": "a91113aa-9bc5-4e23-a142-fbd93b254170",
+      "name": "Every Friday 10:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                5
+              ],
+              "triggerAtHour": 10,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a9249f0d-70a9-4c25-ac0e-3ed58f36f8d1",
+      "name": "Set run context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "28875266-e020-4f49-a2ff-1eeb4296bcfa",
+              "name": "run_date",
+              "value": "={{ $now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "fc46f781-7067-4034-aaeb-9ff778add52b",
+              "name": "weeks",
+              "value": "={{ Math.min(12, Math.max(8, Number($json['Weeks to analyse'] ?? 12) || 12)) }}",
+              "type": "number"
+            },
+            {
+              "id": "b840ce06-3b48-4364-a1e2-8436ecffbe19",
+              "name": "channel",
+              "value": "={{ ($json.submittedAt !== undefined || $json['Weeks to analyse'] !== undefined) ? 'form' : 'schedule' }}",
+              "type": "string"
+            },
+            {
+              "id": "2c097bd7-72a8-438c-a6ae-f108acd3b945",
+              "name": "csv_url",
+              "value": "https://raw.githubusercontent.com/pratibha0707ps/Groww-V2/main/data/groww_reviews.csv",
+              "type": "string"
+            },
+            {
+              "id": "0c7f5108-98f1-4665-a69a-121b1fb5cb0a",
+              "name": "approver_email",
+              "value": "PASTE_YOUR_GMAIL_ADDRESS_HERE",
+              "type": "string"
+            },
+            {
+              "id": "2fc91130-b76e-4c18-a1a4-53b5df4c0a89",
+              "name": "doc_url",
+              "value": "PASTE_YOUR_GOOGLE_DOC_URL_HERE",
+              "type": "string"
+            },
+            {
+              "id": "c40dc85c-3d54-4391-a2b9-0d7c3b372b36",
+              "name": "mcp_url",
+              "value": "PASTE_WORKFLOW_B_MCP_PRODUCTION_URL_HERE",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "112130a0-6188-4a10-abae-de47be2db0e5",
+      "name": "Download reviews CSV",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.csv_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "c35e7491-ea1e-4776-a235-a41b5ac80d62",
+      "name": "Read CSV",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "operation": "csv",
+        "binaryPropertyName": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "96480853-c15f-4708-afa8-e01fb25148f2",
+      "name": "Clean reviews",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Clean reviews\"  (mode: Run Once for All Items)\n// Input : one item per CSV row  {review_id, date, rating, text, app_version, thumbs_up}\n// Reads : $('Set run context').first().json  -> {run_date: 'YYYY-MM-DD', weeks: 8..12}\n// Output: ONE item {reviews: [...], stats: {...}}\n//   reviews[] = {id, date, rating, text, thumbs_up, week}  (text trimmed to 300 chars)\n\nconst ctx = $('Set run context').first().json;\nconst weeks = Math.min(12, Math.max(8, Number(ctx.weeks) || 12));\nconst runDate = new Date((ctx.run_date || new Date().toISOString().slice(0, 10)) + 'T00:00:00Z');\nconst cutoff = new Date(runDate.getTime() - weeks * 7 * 864e5);\n\nconst MIN_WORDS = 4;\nconst MAX_CHARS = 300;\n// Long reviews are cut at a word boundary and marked with \"…\" (the analysis keeps as much text\n// as possible; verify_quotes.js makes sure no quote runs into the cut).\nconst trimText = (t) => (t.length > MAX_CHARS ? t.slice(0, MAX_CHARS).replace(/\\s+\\S*$/, '') + '…' : t);\n\nconst norm = (t) => String(t || '').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();\nconst isoWeek = (d) => {           // Monday of that week, e.g. \"2026-11-23\"\n  const x = new Date(d + 'T00:00:00Z');\n  const day = (x.getUTCDay() + 6) % 7;\n  x.setUTCDate(x.getUTCDate() - day);\n  return x.toISOString().slice(0, 10);\n};\n\n// Safety net: the CSV is already masked by scripts/collect_reviews.py; mask again in case a\n// different CSV is supplied. Same rules as the Python script.\nconst PII_RULES = [\n  [/[\\w.+-]+@[\\w-]+\\.[\\w.]+/g, '[removed email]'],\n  [/\\b[A-Z]{5}\\d{4}[A-Z]\\b/g, '[removed id]'],\n  [/(?:\\+91[\\s-]?)?\\b[6-9]\\d{9}\\b/g, '[removed phone]'],\n  [/\\b\\d{4}\\s\\d{4}\\s\\d{4}\\b/g, '[removed id]'],\n  [/\\b\\d{9,18}\\b/g, '[removed number]'],\n  [/@\\s?(?![Gg][Rr][Oo][Ww][Ww]?\\b)[A-Z][a-z]+(?:\\s[A-Z][a-z]+)?/g, '@[removed name]'],\n  [/\\b([Mm]y [Nn]ame [Ii]s|MY NAME IS|[Mm]yself)\\s+[A-Z][a-z]+(?:\\s[A-Z][a-z]+)?/g, '$1 [removed name]'],\n  [/\\b((?:[Mm]rs?|MRS?|[Mm]s|[Mm]iss|[Ss]hri|[Ss]mt)\\.?)\\s+[A-Za-z][a-z]+(?:\\s(?!(?:who|is|was|from|and|the|of|has|had|said|sir)\\b)[A-Za-z][a-z]+){0,2}/g, '$1 [removed name]'],\n];\nconst maskPii = (t) => PII_RULES.reduce((acc, [re, rep]) => acc.replace(re, rep), t);\n\nconst seen = new Set();\nconst reviews = [];\nlet dropped = { out_of_window: 0, too_short: 0, duplicate: 0 };\n\nfor (const { json: r } of $input.all()) {\n  const date = String(r.date || '').slice(0, 10);\n  const d = new Date(date + 'T00:00:00Z');\n  if (!(d >= cutoff && d <= runDate)) { dropped.out_of_window++; continue; }\n  const text = maskPii(String(r.text || '').replace(/\\s+/g, ' ').trim());\n  if (text.split(' ').filter(Boolean).length < MIN_WORDS) { dropped.too_short++; continue; }\n  const key = norm(text);\n  if (seen.has(key)) { dropped.duplicate++; continue; }\n  seen.add(key);\n  reviews.push({\n    id: String(r.review_id),\n    date,\n    rating: Number(r.rating),\n    text: trimText(text),\n    thumbs_up: Number(r.thumbs_up) || 0,\n    week: isoWeek(date),\n  });\n}\n\nconst ratingMix = {};\nfor (const r of reviews) ratingMix[r.rating] = (ratingMix[r.rating] || 0) + 1;\nconst avg = reviews.reduce((s, r) => s + r.rating, 0) / (reviews.length || 1);\nconst dates = reviews.map((r) => r.date).sort();\n\nreturn [{\n  json: {\n    reviews,\n    stats: {\n      total_rows: $input.all().length,\n      analysed: reviews.length,\n      weeks,\n      date_from: dates[0] || null,\n      date_to: dates[dates.length - 1] || null,\n      avg_rating: Math.round(avg * 100) / 100,\n      rating_mix: ratingMix,\n      dropped,\n    },\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "ffe63806-504b-4595-a9a5-38704d624ff6",
+      "name": "Sample for theme discovery",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Sample for theme discovery\"  (Run Once for All Items)\n// Input : the single item from \"Clean reviews\" {reviews, stats}\n// Output: ONE item {sample_text: \"...\", sample_ids: [...], sample_size}\n// Picks ~65 reviews that represent the whole window (kept small for Groq's free plan:\n// one request must stay well under 8,000 tokens):\n//   - 50 from 1–3★ (most \"helpful\" first), taken round-robin across weeks\n//   - 15 from 4–5★ with at least 8 words (so praise / feature requests are visible too)\n// Each review is shortened to 200 characters for this step only.\n\nconst SIZE_LOW = 50;\nconst SIZE_HIGH = 15;\nconst SHORT = 200;\nconst short = (t) => (t.length > SHORT ? t.slice(0, SHORT).replace(/\\s+\\S*$/, '') + '…' : t);\nconst { reviews } = $input.first().json;\n\nfunction roundRobinByWeek(list, n) {\n  const byWeek = {};\n  for (const r of list) (byWeek[r.week] = byWeek[r.week] || []).push(r);\n  for (const w of Object.keys(byWeek)) byWeek[w].sort((a, b) => b.thumbs_up - a.thumbs_up || a.id.localeCompare(b.id));\n  const weeks = Object.keys(byWeek).sort();\n  const out = [];\n  let i = 0;\n  while (out.length < n && weeks.some((w) => byWeek[w].length)) {\n    const w = weeks[i % weeks.length];\n    if (byWeek[w].length) out.push(byWeek[w].shift());\n    i++;\n  }\n  return out;\n}\n\nconst low = roundRobinByWeek(reviews.filter((r) => r.rating <= 3), SIZE_LOW);\nconst high = roundRobinByWeek(\n  reviews.filter((r) => r.rating >= 4 && r.text.split(' ').length >= 8), SIZE_HIGH);\nconst sample = [...low, ...high];\n\nreturn [{\n  json: {\n    sample_size: sample.length,\n    sample_ids: sample.map((r) => r.id),\n    sample_text: sample.map((r) => `[${r.id}] (${r.rating}★) ${short(r.text)}`).join('\\n'),\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "c2bfca06-cbf4-4433-ab3f-7df54344c6b7",
+      "name": "Discover themes",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        1440,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "promptType": "define",
+        "text": "=Below are {{ $json.sample_size }} recent Groww Play Store reviews (a representative sample: mostly 1–3★, some 4–5★). Each line is `[review_id] (rating★) text`. Some reviews mix Hindi and English.\n\nFind **at most 5** themes that describe **what the reviews are about** (the product area or experience). Code will then place **every** review (about 3,000) into a theme using the keywords you give, so the keywords matter as much as the names.\n\nRules for themes:\n- At most 5. Fewer is fine if the reviews don't support 5.\n- Distinct and non-overlapping (a review should clearly belong to one).\n- About the product experience, not about sentiment alone (\"Customer support & account issues\", not \"Angry users\").\n- Charges/fees complaints get their own theme if they appear more than a handful of times.\n- Short names (≤ 6 words), one-line neutral descriptions.\n- For each theme, give **10–25 keywords**: lowercase single words or short phrases that users actually write about this theme, including common Hinglish words and misspellings you see (e.g. \"withdrawl\", \"paisa\"). Prefer specific words (\"withdrawal\", \"kyc\", \"brokerage\", \"freeze\", \"chart\"); never use generic words that fit any review (\"app\", \"groww\", \"good\", \"bad\", \"worst\", \"best\", \"money\", \"please\").\n- Keywords should not repeat across themes.\n\nReviews:\n{{ $json.sample_text }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "You analyse app-store reviews of **Groww** (an Indian investing app for stocks, mutual funds, IPOs and F&O) for an internal product team.\n- Use ONLY the data given in this message. Do not invent reviews, numbers, dates, names or facts.\n- Counts are provided by code — never estimate or change them.\n- Keep user quotes exactly as written (spelling, Hinglish and emoji included). Never attach a person's name to a quote.\n- Facts-only and neutral: no investment advice, no opinions on whether to use Groww, no comparisons that rank Groww against other apps.\n- If the data does not support an answer, say so in the field provided instead of guessing.\n- Reply with JSON that matches the given schema — no extra text."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c3945e95-aca9-4e5d-a40f-122977253f47",
+      "name": "Groq · Discover themes",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        1380,
+        200
+      ],
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {
+          "temperature": 0,
+          "maxTokensToSample": 3000
+        }
+      }
+    },
+    {
+      "id": "7cf1ed43-03ef-4132-af51-d4704e6fce2d",
+      "name": "JSON · Discover themes",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        1540,
+        200
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"themes\": {\n      \"type\": \"array\", \"minItems\": 1, \"maxItems\": 5,\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"id\": {\"type\": \"string\", \"description\": \"t1, t2, ... t5\"},\n          \"name\": {\"type\": \"string\"},\n          \"description\": {\"type\": \"string\"},\n          \"keywords\": {\"type\": \"array\", \"minItems\": 5, \"maxItems\": 25, \"items\": {\"type\": \"string\"}}\n        },\n        \"required\": [\"id\", \"name\", \"description\", \"keywords\"]\n      }\n    }\n  },\n  \"required\": [\"themes\"]\n}"
+      }
+    },
+    {
+      "id": "50540850-b361-4bde-a61e-9bc4df65c7bd",
+      "name": "Classify all reviews",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Classify all reviews\"  (Run Once for All Items)\n// Input : \"Discover themes\" output {output: {themes: [{id, name, description, keywords[]}]}}\n// Output: ONE item {output: {assignments: [{id, theme}]}, keyword_report}\n//         (same shape an LLM classifier would return, so \"Count themes\" reads it unchanged)\n// Every analysed review is placed in the theme whose keywords it matches most often; no match ->\n// \"other\". Done in code so it covers ALL reviews within Groq's free-plan limits, and so the\n// result is repeatable and explainable.\nconst { reviews } = $('Clean reviews').first().json;\nconst raw = $input.first().json;\nconst themes = (raw.output?.themes || raw.themes || []).slice(0, 5);\nif (!themes.length) throw new Error('No themes from \"Discover themes\".');\n\nconst GENERIC = new Set(['app', 'groww', 'grow', 'good', 'bad', 'worst', 'best', 'nice', 'money', 'please', 'very', 'not', 'the', 'and', 'use', 'using', 'user', 'users']);\nconst STOP = new Set(['with', 'from', 'that', 'this', 'about', 'their', 'they', 'when', 'what', 'into', 'more', 'than', 'such', 'like', 'other', 'also', 'issues', 'issue', 'problems', 'problem', 'users']);\nconst escapeRe = (s) => s.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\n\nconst rules = themes.map((t) => {\n  let words = (Array.isArray(t.keywords) ? t.keywords : [])\n    .map((k) => String(k).toLowerCase().trim())\n    .filter((k) => k.length >= 2 && !GENERIC.has(k));\n  let source = 'llm';\n  if (words.length < 3) {   // too few keywords: add words from the theme's own name + description\n    const extra = `${t.name} ${t.description}`.toLowerCase().match(/[a-z&]{4,}/g)?.filter((w) => !STOP.has(w) && !GENERIC.has(w)) || [];\n    source = words.length ? 'llm+name+description' : 'name+description';\n    words = [...words, ...extra];\n  }\n  words = [...new Set(words)];\n  // whole-word match; a keyword may be a phrase; \"withdraw\" also matches \"withdrawal(s)\"\n  const res = words.map((w) => new RegExp(`(^|[^a-z0-9])${escapeRe(w)}(s|es|al|als|ed|ing)?(?![a-z0-9])`, 'i'));\n  return { id: t.id, name: t.name, words, res, source, hits: 0 };\n});\n\nconst assignments = reviews.map((r) => {\n  const text = r.text.toLowerCase();\n  let best = null;\n  let bestScore = 0;\n  for (const rule of rules) {\n    const score = rule.res.reduce((n, re) => n + (re.test(text) ? 1 : 0), 0);\n    if (score > bestScore) { best = rule; bestScore = score; }   // ties keep the earlier theme\n  }\n  if (best) best.hits++;\n  return { id: r.id, theme: best ? best.id : 'other' };\n});\n\nreturn [{\n  json: {\n    output: { assignments },\n    keyword_report: rules.map(({ id, name, words, source, hits }) => ({ id, name, keyword_count: words.length, source, matched_reviews: hits, keywords: words })),\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "9190309c-def0-43e8-a7ad-3b8635274cc6",
+      "name": "Count themes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Count themes\"  (Run Once for All Items)\n// Input : one item per classified batch, each {output: {assignments: [{id, theme}]}} (or {assignments})\n// Reads : $('Clean reviews') -> reviews ; $('Discover themes') -> themes\n// Output: ONE item {themes: [...with counts], top3: [ids], other_count, unassigned, candidates: {themeId: [reviews]}}\n// All counting is done here — never by the LLM.\n\nconst CANDIDATES_PER_THEME = 8;\nconst { reviews } = $('Clean reviews').first().json;\nconst themes = $('Discover themes').first().json.output?.themes || $('Discover themes').first().json.themes;\nconst themeIds = new Set(themes.map((t) => t.id));\nconst byId = Object.fromEntries(reviews.map((r) => [r.id, r]));\n\nconst assignment = {};                       // review id -> theme id\nfor (const { json } of $input.all()) {\n  const list = json.output?.assignments || json.assignments || [];\n  for (const a of list) {\n    const id = String(a.id || '').trim();\n    if (!byId[id] || assignment[id]) continue;          // unknown id or already assigned: ignore\n    assignment[id] = themeIds.has(a.theme) ? a.theme : 'other';\n  }\n}\n\nconst stats = Object.fromEntries(themes.map((t) => [t.id, { count: 0, ratingSum: 0, reviews: [] }]));\nlet other = 0;\nfor (const r of reviews) {\n  const t = assignment[r.id];\n  if (!t || t === 'other') { other += t === 'other' ? 1 : 0; continue; }\n  stats[t].count++;\n  stats[t].ratingSum += r.rating;\n  stats[t].reviews.push(r);\n}\nconst unassigned = reviews.filter((r) => !assignment[r.id]).length;\n\nconst themeRows = themes.map((t) => ({\n  id: t.id,\n  name: t.name,\n  description: t.description,\n  count: stats[t.id].count,\n  share: Math.round((stats[t.id].count / (reviews.length || 1)) * 1000) / 10,   // % of analysed reviews\n  avg_rating: stats[t.id].count ? Math.round((stats[t.id].ratingSum / stats[t.id].count) * 10) / 10 : null,\n}));\n\nconst top3 = [...themeRows]\n  .filter((t) => t.count > 0)\n  .sort((a, b) => b.count - a.count || (a.avg_rating ?? 5) - (b.avg_rating ?? 5))\n  .slice(0, 3)\n  .map((t) => t.id);\n\n// quote candidates: most helpful, reasonably long reviews of each top theme whose rating\n// matches the theme's tone — complaint themes (avg < 3.5★) quote 1–3★ reviews, praise themes 4–5★.\nconst candidates = {};\nfor (const id of top3) {\n  const row = themeRows.find((t) => t.id === id);\n  const negative = (row.avg_rating ?? 3) < 3.5;\n  const pool = stats[id].reviews.filter((r) => r.text.split(' ').length >= 8 && !r.text.includes('[removed'));\n  const matching = pool.filter((r) => (negative ? r.rating <= 3 : r.rating >= 4));\n  candidates[id] = (matching.length >= 3 ? matching : pool)\n    .sort((a, b) => b.thumbs_up - a.thumbs_up || (negative ? a.rating - b.rating : b.rating - a.rating))\n    .slice(0, CANDIDATES_PER_THEME)\n    .map(({ id: rid, text, rating, date, thumbs_up }) => ({ id: rid, text, rating, date, thumbs_up }));\n}\n\nreturn [{\n  json: {\n    themes: themeRows,\n    top3,\n    other_count: other,\n    unassigned,\n    candidates,\n    candidates_text: top3.map((id) => {\n      const t = themeRows.find((x) => x.id === id);\n      return `THEME ${id}: ${t.name}\\n` + candidates[id].map((r) => `[${r.id}] (${r.rating}★) ${r.text}`).join('\\n');\n    }).join('\\n\\n'),\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "60ef1d66-9643-420f-a0c6-26dee86fa993",
+      "name": "Pause for Groq limit 1",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2160,
+        0
+      ],
+      "webhookId": "058c62f6-4516-4510-a615-9cae086c5d5c",
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 20,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "21f140b2-3c56-48a9-a663-2c756d9875ff",
+      "name": "Pick quotes",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        2400,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "promptType": "define",
+        "text": "=For each of the 3 themes below, pick **one** review that best represents the theme and copy an **exact excerpt** from it:\n- the excerpt must be copied **word-for-word** from the review (no fixing spelling, no paraphrasing, no joining two sentences);\n- 8–20 words (the whole pulse must stay under 250 words);\n- specific (describes what happened), not abusive, no personal details;\n- a different review for each theme.\n\n{{ $json.candidates_text }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "You pick short, representative user quotes for an internal product report.\n- Use ONLY the data given in this message. Do not invent reviews, numbers, dates, names or facts.\n- Counts are provided by code — never estimate or change them.\n- Keep user quotes exactly as written (spelling, Hinglish and emoji included). Never attach a person's name to a quote.\n- Facts-only and neutral: no investment advice, no opinions on whether to use Groww, no comparisons that rank Groww against other apps.\n- If the data does not support an answer, say so in the field provided instead of guessing.\n- Reply with JSON that matches the given schema — no extra text."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "46bc8970-9cf6-4113-a8d5-f8186a7a1ed5",
+      "name": "Groq · Pick quotes",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        2340,
+        200
+      ],
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {
+          "temperature": 0,
+          "maxTokensToSample": 1500
+        }
+      }
+    },
+    {
+      "id": "711392b5-385d-4837-add5-695afe1722df",
+      "name": "JSON · Pick quotes",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        2500,
+        200
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"quotes\": {\n      \"type\": \"array\", \"minItems\": 3, \"maxItems\": 3,\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"theme\": {\"type\": \"string\"},\n          \"review_id\": {\"type\": \"string\"},\n          \"excerpt\": {\"type\": \"string\"}\n        },\n        \"required\": [\"theme\", \"review_id\", \"excerpt\"]\n      }\n    }\n  },\n  \"required\": [\"quotes\"]\n}"
+      }
+    },
+    {
+      "id": "682ab944-c27a-4d93-a0eb-2447128304c7",
+      "name": "Verify quotes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Verify quotes\"  (Run Once for All Items)\n// Input : the \"Pick quotes\" LLM output {output: {quotes: [{theme, review_id, excerpt}]}}\n// Reads : $('Count themes') -> {top3, candidates, themes} ; $('Clean reviews') -> reviews\n// Output: ONE item {quotes: [{theme, theme_name, review_id, text, rating, date, verified, source}]}\n// Rule: every quote must appear WORD-FOR-WORD in that review (case/space-insensitive).\n//       If the LLM's excerpt fails, use the most on-theme sentence of the theme's most helpful\n//       matching review (chosen by code).\n\nconst MAX_WORDS = 20;\nconst { reviews } = $('Clean reviews').first().json;\nconst { top3, candidates, themes } = $('Count themes').first().json;\nconst byId = Object.fromEntries(reviews.map((r) => [r.id, r]));\nconst themeName = Object.fromEntries(themes.map((t) => [t.id, t.name]));\nconst picked = $input.first().json.output?.quotes || $input.first().json.quotes || [];\n\nconst squash = (s) => String(s || '').toLowerCase().replace(/[“”\"']/g, '').replace(/\\s+/g, ' ').trim();\nconst themeWords = Object.fromEntries(themes.map((t) => [\n  t.id,\n  new Set(`${t.name} ${t.description}`.toLowerCase().match(/[a-z]{4,}/g) || []),\n]));\n// Fallback excerpt: the sentence of the review that shares the most words with the theme\n// (stems of 5 letters, so \"charges\" matches \"charge\"), cut to MAX_WORDS.\nconst bestSentence = (text, themeId, n) => {\n  const stems = new Set([...themeWords[themeId]].map((w) => w.slice(0, 5)));\n  const sentences = text.split(/(?<=[.!?])\\s+/).filter((s) => !s.endsWith('…') && s.split(' ').length >= 5);\n  const scored = (sentences.length ? sentences : [text]).map((s, i) => ({\n    s, i, score: (s.toLowerCase().match(/[a-z]{4,}/g) || []).filter((w) => stems.has(w.slice(0, 5))).length,\n  }));\n  scored.sort((a, b) => b.score - a.score || a.i - b.i);\n  const words = scored[0].s.split(' ');\n  return words.length > n ? words.slice(0, n).join(' ') + '…' : scored[0].s;\n};\n\nconst quotes = [];\nconst usedReviews = new Set();\nfor (const themeId of top3) {\n  const llm = picked.find((q) => q.theme === themeId);\n  let quote = null;\n  if (llm && byId[llm.review_id] && !usedReviews.has(llm.review_id)) {\n    const review = byId[llm.review_id];\n    const excerpt = String(llm.excerpt || '').replace(/…$/, '').trim();\n    // an excerpt that runs into the \"…\" where a long review was cut is a half-sentence\n    const runsIntoCut = review.text.endsWith('…') && squash(review.text).endsWith(squash(excerpt) + '…');\n    const okLength = excerpt.split(' ').length <= MAX_WORDS && excerpt.length >= 15 && !runsIntoCut\n      && !/\\[removed|my name is|myself/i.test(excerpt);\n    if (okLength && squash(review.text).includes(squash(excerpt))) {\n      quote = { review, text: excerpt, source: 'llm' };\n    }\n  }\n  if (!quote) {                                     // fallback chosen by code\n    const best = (candidates[themeId] || []).find((c) => !usedReviews.has(c.id) && !c.text.includes('[removed'));\n    if (best) quote = { review: byId[best.id], text: bestSentence(byId[best.id].text, themeId, MAX_WORDS), source: 'fallback' };\n  }\n  if (quote) {\n    usedReviews.add(quote.review.id);\n    quotes.push({\n      theme: themeId,\n      theme_name: themeName[themeId],\n      review_id: quote.review.id,\n      text: quote.text,\n      rating: quote.review.rating,\n      date: quote.review.date,\n      verified: squash(quote.review.text).includes(squash(quote.text.replace(/…$/, ''))),\n      source: quote.source,\n    });\n  }\n}\n\nif (quotes.length < 3 || quotes.some((q) => !q.verified)) {\n  throw new Error(`Need 3 verified quotes, got ${quotes.filter((q) => q.verified).length}`);\n}\nreturn [{ json: { quotes } }];\n"
+      }
+    },
+    {
+      "id": "7151fbb2-5ab7-4091-a95b-71c690f8ad28",
+      "name": "Flag charge reviews",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        520
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Flag charge reviews\"  (Run Once for All Items)\n// Reads : \"Clean reviews\" {reviews} by node name (it runs after \"Verify quotes\" in the chain)\n// Output: ONE item {flagged_count, flagged_ids, flagged: [{id, rating, text}]}\n// Keyword pass (cheap, transparent); \"Group fee complaints\" then sorts these by fee type in code.\nconst CHARGE_WORDS = new RegExp(\n  [\n    'charge[sd]?', 'charging', 'fees?', 'deduct\\\\w*', 'brokerage', '\\\\bdp\\\\b', 'demat (charge|fee)',\n    '\\\\bamc\\\\b', 'maintenance', '\\\\bgst\\\\b', 'stamp duty', 'exit load', 'pledge', '\\\\bmtf\\\\b',\n    'interest', 'mandate', 'hidden', 'extra (money|amount|charge)', 'cut (my )?money', 'platform fee',\n    'square[- ]?off', 'auto square', 'convenience fee', 'transaction (charge|fee)', '\\\\bstt\\\\b',\n  ].join('|'),\n  'i',\n);\n\nconst { reviews } = $('Clean reviews').first().json;\nconst flagged = reviews\n  .filter((r) => CHARGE_WORDS.test(r.text))\n  .sort((a, b) => a.rating - b.rating || b.thumbs_up - a.thumbs_up);\n\nreturn [{\n  json: {\n    flagged_count: flagged.length,\n    flagged_ids: flagged.map((r) => r.id),\n    flagged: flagged.map(({ id, rating, text }) => ({ id, rating, text })),\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "b35e10b3-7de8-4b9f-afc2-df31d2c22c2b",
+      "name": "Group fee complaints",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        520
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Group fee complaints\"  (Run Once for All Items)\n// Input : \"Flag charge reviews\" {flagged: [{id, rating, text}]}\n// Output: ONE item {output: {fees: [{fee_key, fee_name, what_users_think, review_ids}]}}\n//         (same shape \"Pick fee issue\" expects)\n// Each charge-related review goes to the FIRST fee type whose pattern it matches (so it is\n// counted once). Specific fees are checked first, the broad brokerage/per-order rule after them,\n// and payment/withdrawal last (withdrawal complaints often mention charges in passing). Counting is done in code over ALL flagged reviews; the LLM later describes\n// the top fee's confusion from real examples (\"Describe fee confusion\").\nconst FEE_RULES = [\n  {\n    fee_key: 'dp_charges',\n    fee_name: 'DP charges on selling',\n    what_users_think: 'Users do not expect a separate charge when they sell shares.',\n    re: /\\bdp\\b|depository|demat (charge|fee)/i,\n  },\n  {\n    fee_key: 'mtf_interest',\n    fee_name: 'MTF / pledge interest and charges',\n    what_users_think: 'Users are surprised by interest or charges on MTF or pledged positions.',\n    re: /\\bmtf\\b|pledge|margin (trading|funding)|\\binterest\\b(?!ed|ing)/i,\n  },\n  {\n    fee_key: 'mutual_fund_charges',\n    fee_name: 'Mutual fund charges (exit load / expense ratio)',\n    what_users_think: 'Users are unsure about exit load or expense ratio on mutual funds.',\n    re: /exit load|expense ratio|\\bter\\b/i,\n  },\n  {\n    fee_key: 'account_maintenance',\n    fee_name: 'Account maintenance charges',\n    what_users_think: 'Users think an annual or maintenance charge is being taken.',\n    re: /\\bamc\\b|maintenance (charge|fee)|annual (maintenance|charge|fee)/i,\n  },\n  {\n    fee_key: 'brokerage_and_charges',\n    fee_name: 'Brokerage and other per-order charges',\n    what_users_think: 'Users are unsure what is charged per order (brokerage, taxes and other deductions) and find the final amount lower than expected.',\n    re: /brokerage|per[- ]?order|charges? (on|for) (buy|sell|every|each|f&o|fno|intraday|option|delivery|trade)|square[- ]?off|hidden (charge|fee)|other (charges|deductions)|transaction (charge|fee)|\\bstt\\b|stamp duty|platform fee|\\bgst\\b/i,\n  },\n  {\n    fee_key: 'payment_or_withdrawal_charges',\n    fee_name: 'Payment, mandate or withdrawal charges',\n    what_users_think: 'Users see deductions linked to payments, mandates or withdrawals.',\n    re: /withdraw|mandate|autopay|\\bupi\\b|payment (charge|fee)|convenience fee/i,\n  },\n];\n\nconst { flagged } = $input.first().json;\nconst groups = FEE_RULES.map(({ re, ...g }) => ({ ...g, review_ids: [] }));\nconst other = { fee_key: 'other', fee_name: 'Other / unspecified charge', what_users_think: 'Mentions a charge or fee without naming which one.', review_ids: [] };\nfor (const r of flagged) {\n  const i = FEE_RULES.findIndex((rule) => rule.re.test(r.text));\n  (i >= 0 ? groups[i] : other).review_ids.push(r.id);\n}\nreturn [{ json: { output: { fees: [...groups, other] } } }];\n"
+      }
+    },
+    {
+      "id": "db9d42d4-986f-450e-a1f4-89bd8de93c9f",
+      "name": "Pick fee issue",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        520
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Pick fee issue\"  (Run Once for All Items)\n// Input : \"Group fee complaints\" output {output: {fees: [{fee_key, fee_name, what_users_think, review_ids[]}]}}\n// Reads : $('Flag charge reviews') -> flagged ; $('Clean reviews') -> reviews\n// Output: ONE item {fee_issue: {...}, all_fees: [...]}\n// Counts come from the grouped review ids, after checking every id really was flagged.\n// Also prepares up to 10 real examples for \"Describe fee confusion\" (LLM).\n\nconst MIN_MENTIONS = 3;\nconst flaggedIds = new Set($('Flag charge reviews').first().json.flagged_ids);\nconst { reviews } = $('Clean reviews').first().json;\nconst byId = Object.fromEntries(reviews.map((r) => [r.id, r]));\nconst groups = $input.first().json.output?.fees || $input.first().json.fees || [];\n\nconst claimed = new Set();\nconst fees = groups.map((g) => {\n  const ids = [...new Set((g.review_ids || []).map(String))]\n    .filter((id) => flaggedIds.has(id) && !claimed.has(id));\n  ids.forEach((id) => claimed.add(id));\n  const lowRated = ids.filter((id) => byId[id].rating <= 2).length;\n  return {\n    fee_key: String(g.fee_key || '').toLowerCase().replace(/[^a-z0-9_]+/g, '_'),\n    fee_name: g.fee_name,\n    what_users_think: g.what_users_think,\n    mentions: ids.length,\n    low_rated: lowRated,\n    review_ids: ids,\n  };\n}).filter((f) => f.mentions > 0 && f.fee_key && f.fee_key !== 'other');\n\nfees.sort((a, b) => b.mentions - a.mentions || b.low_rated - a.low_rated);\nif (!fees.length) throw new Error('No fee/charge confusion found in the flagged reviews');\n\nconst top = fees[0];\nconst ranked = top.review_ids\n  .map((id) => byId[id])\n  .sort((a, b) => a.rating - b.rating || b.thumbs_up - a.thumbs_up);\nconst examples = ranked.slice(0, 3).map(({ id, rating, date, text }) => ({ id, rating, date, text }));\nconst examples_text = ranked.slice(0, 10).map((r) => `- (${r.rating}★) ${r.text.slice(0, 250)}`).join('\\n');\n\nreturn [{\n  json: {\n    fee_issue: {\n      fee_key: top.fee_key,\n      fee_name: top.fee_name,\n      what_users_think: top.what_users_think,\n      mentions: top.mentions,\n      low_rated: top.low_rated,\n      examples,\n      signal: top.mentions >= MIN_MENTIONS ? 'ok' : 'low',\n    },\n    all_fees: fees.map(({ review_ids, ...rest }) => rest),\n    examples_text,\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "5645cef5-8b4c-4445-a73a-2ff9583aee18",
+      "name": "Pause for Groq limit 2",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        520
+      ],
+      "webhookId": "86801501-3264-41dd-a975-083a92664836",
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 20,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "e1d78a8b-f107-4b74-a527-2d55e7613b2c",
+      "name": "Describe fee confusion",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        960,
+        520
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "promptType": "define",
+        "text": "=Users of Groww most often complain about: **{{ $json.fee_issue.fee_name }}** ({{ $json.fee_issue.mentions }} reviews).\nHere are up to 10 of those reviews:\n\n{{ $json.examples_text }}\n\nIn ONE neutral sentence (max 35 words), say what users seem to misunderstand or not expect about this charge. Describe the confusion, not whether the charge is fair. No quotes, names, numbers of reviews or advice.",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "You summarise customer confusion for an internal product report.\n- Use ONLY the data given in this message. Do not invent reviews, numbers, dates, names or facts.\n- Counts are provided by code — never estimate or change them.\n- Keep user quotes exactly as written (spelling, Hinglish and emoji included). Never attach a person's name to a quote.\n- Facts-only and neutral: no investment advice, no opinions on whether to use Groww, no comparisons that rank Groww against other apps.\n- If the data does not support an answer, say so in the field provided instead of guessing.\n- Reply with JSON that matches the given schema — no extra text."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "afe2ea16-5ac6-4d26-ae65-33752ae4fa34",
+      "name": "Groq · Describe fee confusion",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        900,
+        720
+      ],
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {
+          "temperature": 0,
+          "maxTokensToSample": 800
+        }
+      }
+    },
+    {
+      "id": "c9426771-336d-45e7-a42d-a5440c28694c",
+      "name": "JSON · Describe fee confusion",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        1060,
+        720
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": { \"what_users_think\": {\"type\": \"string\"} },\n  \"required\": [\"what_users_think\"]\n}"
+      }
+    },
+    {
+      "id": "4ef0043c-9a28-4e67-a3ec-9ca7a1e8bdbe",
+      "name": "Official sources for fee",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        520
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Official sources for fee\"  (Run Once for All Items)\n// Input : \"Describe fee confusion\" (LLM) output {output: {what_users_think}}; fee from \"Pick fee issue\".\n//         The LLM's one-line description replaces the code's generic one when it is usable.\n// Output: ONE item {fee_issue, sources: [{title, url}, {title, url}]}\n// Two OFFICIAL pages per fee type (Groww's own pricing/help pages — the company's published charges).\n// Each URL was opened and checked on 16 Dec 2026. Unknown fee types fall back to the general pair.\n\nconst PRICING = { title: 'Groww — Pricing (brokerage & charges)', url: 'https://groww.in/pricing' };\nconst CHARGES_IN_REPORT = {\n  title: 'Groww Help — What are the different charges mentioned in the report?',\n  url: 'https://groww.in/help/brokerage-and-taxes/charges-for-delivery/what-are-the-different-charges-mentioned-in-the-report',\n};\nconst STOCK_CHARGES = {\n  title: 'Groww Help — How much does Groww charge for stocks?',\n  url: 'https://groww.in/help/stocks,-f&o,-ipo-&-mtf/sx-demat-account/how-much-does-groww-charge-for-stocks-1',\n};\nconst INTRADAY_CHARGES = {\n  title: 'Groww Help — What are intraday charges?',\n  url: 'https://groww.in/help/stocks/sx-pricing/what-are-intraday-charges',\n};\nconst FNO_PRICING = { title: 'Groww — Pricing: Futures & Options', url: 'https://groww.in/pricing/futures-and-options' };\nconst STOCKS_PRICING = { title: 'Groww — Pricing: Stocks', url: 'https://groww.in/pricing/stocks' };\nconst WHAT_FEES = {\n  title: 'Groww Help — What fees does Groww charge?',\n  url: 'https://groww.in/help/payments/payments-charges/what-fees-does-groww-charge--58',\n};\n\nconst TABLE = {\n  brokerage_and_charges: [PRICING, CHARGES_IN_REPORT],\n  intraday_charges: [INTRADAY_CHARGES, PRICING],\n  fno_charges: [FNO_PRICING, WHAT_FEES],\n  dp_charges: [STOCK_CHARGES, PRICING],\n  account_maintenance: [STOCKS_PRICING, PRICING],\n  mtf_interest: [STOCKS_PRICING, PRICING],\n  payment_or_withdrawal_charges: [WHAT_FEES, PRICING],\n};\nconst FALLBACK = [PRICING, WHAT_FEES];\n\nconst picked = $('Pick fee issue').first().json.fee_issue;\nconst llm = $input.first().json.output ?? $input.first().json;\nconst described = String(llm?.what_users_think || '').replace(/\\s+/g, ' ').trim();\nconst usable = described.length >= 20 && described.split(' ').length <= 45 && !/\\brv_\\d+|@|https?:/i.test(described);\nconst fee_issue = { ...picked, what_users_think: usable ? described : picked.what_users_think, described_by: usable ? 'llm' : 'code' };\nconst sources = TABLE[fee_issue.fee_key] || FALLBACK;\nreturn [{\n  json: {\n    fee_issue,\n    sources,\n    sources_from: TABLE[fee_issue.fee_key] ? 'table' : 'fallback',\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "9996b587-86a6-43d2-a7b7-66c1a5be2321",
+      "name": "One item per source",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        520
+      ],
+      "parameters": {
+        "fieldToSplitOut": "sources",
+        "include": "noOtherFields",
+        "options": {}
+      }
+    },
+    {
+      "id": "70981e91-1819-4711-a82b-e173220375b4",
+      "name": "Fetch official pages",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        520
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "9b33ba87-ff02-480f-ac25-84c0a3817bd0",
+      "name": "Official page text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        520
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Official page text\"  (Run Once for All Items)\n// Input : 2 items from the HTTP Request node \"Fetch official pages\" (Response format: Text,\n//         output field `data`), in the same order as the sources list.\n// Output: ONE item {fee_issue, sources, pages:[{n, title, url, text}], pages_text, last_checked}\n// Rule  : the explainer is written ONLY from these two texts. If either page is missing or\n//         nearly empty, the run stops here — before approval.\nconst MAX_CHARS = 4500;   // per page: keeps the explainer request small for Groq's free plan\n// Lines with fee facts are kept first (in page order), then other lines until the cap.\nconst FEE_LINE = /₹|%|\\b(rs|inr)\\b|brokerage|charge|fee|gst|stt|stamp|depository|\\bdp\\b|exchange|sebi|turnover|square|order|delivery|intraday|sell|buy|minimum|lower/i;\nfunction keepRelevant(text) {\n  const lines = text.split('\\n').map((l) => l.trim()).filter(Boolean);\n  const chosen = new Array(lines.length).fill(false);\n  let used = 0;\n  const take = (test) => lines.forEach((l, i) => {\n    if (!chosen[i] && test(l) && used + l.length + 1 <= MAX_CHARS) { chosen[i] = true; used += l.length + 1; }\n  });\n  take((l) => FEE_LINE.test(l));\n  take(() => true);\n  return lines.filter((_, i) => chosen[i]).join('\\n');\n}\n\nconst { fee_issue, sources } = $('Official sources for fee').first().json;\nconst ctx = $('Set run context').first().json;\nconst fetched = $input.all();\nif (fetched.length !== sources.length) {\n  throw new Error(`Expected ${sources.length} official pages, got ${fetched.length}. Not writing the explainer without its sources.`);\n}\n\nconst ENTITIES = { '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '\"', '&#39;': \"'\", '&rsquo;': '’', '&lsquo;': '‘', '&ndash;': '–', '&mdash;': '—', '&#8377;': '₹', '&#x20b9;': '₹' };\nfunction htmlToText(html) {\n  return String(html || '')\n    .replace(/<(script|style|noscript|svg|head)[\\s\\S]*?<\\/\\1>/gi, ' ')\n    .replace(/<\\/(p|div|li|tr|h[1-6]|br|section|td|th)>/gi, '\\n')\n    .replace(/<br\\s*\\/?>/gi, '\\n')\n    .replace(/<[^>]+>/g, ' ')\n    .replace(/&[#\\w]+;/g, (e) => ENTITIES[e.toLowerCase()] ?? ' ')\n    .replace(/[ \\t]+/g, ' ')\n    .replace(/\\s*\\n\\s*/g, '\\n')\n    .replace(/\\n{2,}/g, '\\n')\n    .trim();\n}\n\nconst pages = fetched.map((item, i) => {\n  const raw = item.json.data ?? item.json.body ?? item.json.text ?? '';\n  const text = /<[a-z!]/i.test(raw) ? htmlToText(raw) : String(raw).trim();\n  if (text.length < 200) {\n    throw new Error(`Official page ${i + 1} (${sources[i].url}) returned too little text (${text.length} chars). Stopping before approval.`);\n  }\n  return { n: i + 1, title: sources[i].title, url: sources[i].url, text: keepRelevant(text) };\n});\n\nreturn [{\n  json: {\n    fee_issue,\n    sources,\n    pages,\n    pages_text: pages.map((p) => `=== PAGE ${p.n}: ${p.title} (${p.url}) ===\\n${p.text}`).join('\\n\\n'),\n    last_checked: ctx.run_date,\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "102c76b9-583f-4549-af21-d7be283cd15f",
+      "name": "Pulse facts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1040
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Pulse facts\"  (Run Once for All Items)\n// Collects everything the pulse may say into one item. The LLM only writes short sentences;\n// all numbers and quotes are placed into the final text by code (\"Check outputs\").\n// Input : normally the item from \"Official page text\". On the one allowed retry, the input\n//         comes from \"Check outputs\" and carries {retry_problems:[...]}.\nconst ctx = $('Set run context').first().json;\nconst { stats } = $('Clean reviews').first().json;\nconst counted = $('Count themes').first().json;\nconst { quotes } = $('Verify quotes').first().json;\nconst { fee_issue } = $('Pick fee issue').first().json;\n\nconst retry = $input.first().json.retry_problems || [];\nconst attempt = retry.length ? 2 : 1;\n\nconst top = counted.top3.map((id, i) => {\n  const t = counted.themes.find((x) => x.id === id);\n  return { rank: i + 1, id, name: t.name, description: t.description, count: t.count, share: t.share, avg_rating: t.avg_rating };\n});\n\nconst MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];\nconst fmt = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };\n\nconst lines = [\n  `Period: ${fmt(stats.date_from)} – ${fmt(stats.date_to)} (${stats.weeks} weeks); ${stats.analysed} reviews analysed; average rating ${stats.avg_rating}★.`,\n  'Top 3 themes (counts are final — do not change them):',\n  ...top.map((t) => `- ${t.id} \"${t.name}\": ${t.count} reviews (${t.share}%), average ${t.avg_rating}★ — ${t.description}`),\n  'Verified quotes (already chosen — do not quote anything else):',\n  ...quotes.map((q) => `- [${q.theme}] ${q.rating}★: \"${q.text}\"`),\n  `Most confusing fee: ${fee_issue.fee_name} — ${fee_issue.mentions} reviews (${fee_issue.low_rated} rated 1–2★). What users think: ${fee_issue.what_users_think}`,\n];\nif (fee_issue.signal === 'low') lines.push('Note: the fee signal is weak this week (fewer than 3 mentions) — say so.');\n\nreturn [{\n  json: {\n    attempt,\n    retry_problems: retry,\n    retry_text: retry.length\n      ? `Your previous answer failed these checks — fix them:\\n${retry.map((p) => `- ${p}`).join('\\n')}`\n      : '',\n    run_date: ctx.run_date,\n    run_date_label: fmt(ctx.run_date),\n    period_label: `${fmt(stats.date_from)} – ${fmt(stats.date_to)}`,\n    stats,\n    top,\n    quotes,\n    fee_issue,\n    facts_text: lines.join('\\n'),\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "0b808bac-590b-4697-ae6b-5922f15ca94a",
+      "name": "Pause for Groq limit 3",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        1040
+      ],
+      "webhookId": "6f2de1b9-2cb5-4deb-ad1f-a093711dd156",
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 20,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "b607be62-b22f-42a1-ab81-66cf822013b7",
+      "name": "Write pulse",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        480,
+        1040
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "promptType": "define",
+        "text": "=Here are this week's facts:\n\n{{ $json.facts_text }}\n\nWrite:\n1. **theme_summaries** — for each of the 3 themes, one sentence (max 18 words) on what users are actually reporting. Don't repeat the counts.\n2. **key_observation** — 1–2 sentences (max 40 words) linking the themes. Mention the fee confusion and its review count exactly as given.\n3. **action_ideas** — exactly 3 concrete product or support actions (max 20 words each), each tied to a theme or to the fee confusion. Start each one with a verb. No vague ideas like \"improve the app\".\n\nKeep the total under 150 words. Don't include names, review IDs or quotes.\n\n{{ $json.retry_text }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "You write a weekly internal pulse for Groww's product, support and leadership teams, based on Play Store reviews.\n- Use ONLY the data given in this message. Do not invent reviews, numbers, dates, names or facts.\n- Counts are provided by code — never estimate or change them.\n- Keep user quotes exactly as written (spelling, Hinglish and emoji included). Never attach a person's name to a quote.\n- Facts-only and neutral: no investment advice, no opinions on whether to use Groww, no comparisons that rank Groww against other apps.\n- If the data does not support an answer, say so in the field provided instead of guessing.\n- Reply with JSON that matches the given schema — no extra text.\nStyle: plain English, specific, no hype, no blame. You are writing for colleagues, not for customers."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "87b317ad-1502-456d-aba5-5e9560ee0981",
+      "name": "Groq · Write pulse",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        420,
+        1240
+      ],
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {
+          "temperature": 0.2,
+          "maxTokensToSample": 1200
+        }
+      }
+    },
+    {
+      "id": "542f4f53-5fa1-451a-ac3d-976def93a306",
+      "name": "JSON · Write pulse",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        580,
+        1240
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"theme_summaries\": {\n      \"type\": \"array\", \"minItems\": 3, \"maxItems\": 3,\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": { \"theme_id\": {\"type\": \"string\"}, \"summary\": {\"type\": \"string\"} },\n        \"required\": [\"theme_id\", \"summary\"]\n      }\n    },\n    \"key_observation\": {\"type\": \"string\"},\n    \"action_ideas\": { \"type\": \"array\", \"minItems\": 3, \"maxItems\": 3, \"items\": {\"type\": \"string\"} }\n  },\n  \"required\": [\"theme_summaries\", \"key_observation\", \"action_ideas\"]\n}"
+      }
+    },
+    {
+      "id": "a7b5f6e8-7bc6-4ccb-a115-9242bb0a97b9",
+      "name": "Pause for Groq limit 4",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        1040
+      ],
+      "webhookId": "85401af5-45d7-464e-aeef-3196c73241d4",
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 20,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "e23dd203-0fa7-49c1-a1a3-a326ae9fdd1c",
+      "name": "Write fee explainer",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        960,
+        1040
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "promptType": "define",
+        "text": "=Users are confused about: **{{ $('Official page text').first().json.fee_issue.fee_name }}**\nWhat they think: {{ $('Official page text').first().json.fee_issue.what_users_think }}\n\nOfficial pages:\n\n{{ $('Official page text').first().json.pages_text }}\n\nWrite 4–6 bullets that clear up this confusion. Where the pages support it, cover:\n1. what the charge is,\n2. when it applies (for example per order, on buy or on sell),\n3. how much it is or how it is calculated (copy numbers exactly as the page writes them),\n4. which other charges or taxes are added on top,\n5. where a user can see the charges.\n\nEach bullet: one sentence, max 30 words, starting with the topic (e.g. \"Brokerage: …\"). For each bullet, give `source`: 1 or 2, the page the fact came from.\n\n{{ $('Pulse facts').first().json.retry_text }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "You write short, neutral customer-facing explanations of Groww's charges.\n- Use ONLY the data given in this message. Do not invent reviews, numbers, dates, names or facts.\n- Counts are provided by code — never estimate or change them.\n- Keep user quotes exactly as written (spelling, Hinglish and emoji included). Never attach a person's name to a quote.\n- Facts-only and neutral: no investment advice, no opinions on whether to use Groww, no comparisons that rank Groww against other apps.\n- If the data does not support an answer, say so in the field provided instead of guessing.\n- Reply with JSON that matches the given schema — no extra text.\nUse ONLY facts that are written in the two official pages below. If a page doesn't say something, leave it out — never fill a gap from memory.\nNeutral and facts-only: don't give advice, don't say whether a charge is high or low or fair, and don't compare with other apps. Don't use the words \"should\", \"recommend\", \"best\", \"advise\", \"cheap\" or \"expensive\"."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "e6204716-3bb8-40bb-a4d7-2e75ccb3c2d9",
+      "name": "Groq · Write fee explainer",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        900,
+        1240
+      ],
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {
+          "temperature": 0,
+          "maxTokensToSample": 1200
+        }
+      }
+    },
+    {
+      "id": "4e06946f-a8c1-4ca9-a827-08361fdba4db",
+      "name": "JSON · Write fee explainer",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        1060,
+        1240
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"bullets\": {\n      \"type\": \"array\", \"minItems\": 3, \"maxItems\": 6,\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": { \"text\": {\"type\": \"string\"}, \"source\": {\"type\": \"integer\", \"enum\": [1, 2]} },\n        \"required\": [\"text\", \"source\"]\n      }\n    }\n  },\n  \"required\": [\"bullets\"]\n}"
+      }
+    },
+    {
+      "id": "3fab2805-1895-42e8-a4e0-d0199ca28b46",
+      "name": "Check outputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        1040
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Check outputs\"  (Run Once for All Items)\n// Builds the final weekly pulse + fee explainer from the LLM sentences and the code-made facts,\n// then checks them. Output (ONE item):\n//   passed=true  -> everything the approval step and the MCP tools need (doc fields + email)\n//   passed=false -> {retry_problems:[...]} — the IF node sends it back to \"Pulse facts\" ONCE\n//   2nd failure  -> the run stops with an error, before approval.\nconst MAX_PULSE_WORDS = 250;\nconst MAX_BULLETS = 6;\nconst MAX_BULLET_WORDS = 35;\nconst HEADINGS = ['## Top themes', '## What users are saying', '## Key observation', '## 3 action ideas'];\nconst ADVICE = /\\b(should|recommend(?:ed|s)?|best|advis(?:e|ed|able)|cheap(?:er|est)?|expensive|you must|we suggest|invest in|guaranteed?)\\b/i;\nconst PII = [\n  [/[\\w.+-]+@[\\w-]+\\.[\\w.]+/, 'an email address'],\n  [/(?:\\+91[\\s-]?)?\\b[6-9]\\d{9}\\b/, 'a phone number'],\n  [/\\b[A-Z]{5}\\d{4}[A-Z]\\b/, 'a PAN-like number'],\n  [/\\b\\d{9,18}\\b/, 'a long account-like number'],\n  [/\\brv_\\d+\\b/, 'a review ID'],\n];\n\nconst facts = $('Pulse facts').first().json;\nconst pages = $('Official page text').first().json;\nconst read = (name) => { const j = $(name).first().json; return j.output ?? j; };\nconst pulseLlm = read('Write pulse');\nconst feeLlm = read('Write fee explainer');\n\nconst problems = [];\nconst words = (s) => (String(s).match(/[\\p{L}\\p{N}₹%][\\p{L}\\p{N}₹%.,'’\\-]*/gu) || []).length;\nconst oneLine = (s) => String(s || '').replace(/\\s+/g, ' ').trim();\n\n// ---------- weekly pulse (numbers + quotes inserted by code) ----------\nconst summaries = Object.fromEntries((pulseLlm.theme_summaries || []).map((t) => [t.theme_id, oneLine(t.summary)]));\nconst actions = (pulseLlm.action_ideas || []).map(oneLine).filter(Boolean);\nconst observation = oneLine(pulseLlm.key_observation);\nconst themeName = Object.fromEntries(facts.top.map((t) => [t.id, t.name]));\n\nfor (const t of facts.top) if (!summaries[t.id]) problems.push(`theme_summaries is missing theme_id \"${t.id}\".`);\nif (actions.length !== 3) problems.push(`action_ideas must have exactly 3 items (got ${actions.length}).`);\nif (!observation) problems.push('key_observation is empty.');\nelse if (!observation.includes(String(facts.fee_issue.mentions))) {\n  problems.push(`key_observation must mention the fee confusion with its exact count (${facts.fee_issue.mentions} reviews).`);\n}\n\nconst pulse = [\n  `# Groww Weekly Review Pulse — ${facts.run_date_label}`,\n  `*${facts.stats.analysed.toLocaleString('en-IN')} Play Store reviews · ${facts.period_label} · avg ${facts.stats.avg_rating}★*`,\n  '',\n  HEADINGS[0],\n  ...facts.top.map((t) => `${t.rank}. **${t.name}** — ${t.count} reviews (${t.share}%), avg ${t.avg_rating}★. ${summaries[t.id] || ''}`.trim()),\n  '',\n  HEADINGS[1],\n  ...facts.quotes.map((q) => `> \"${q.text}\" — ${q.rating}★, ${themeName[q.theme] || q.theme_name}`),\n  '',\n  HEADINGS[2],\n  observation,\n  '',\n  HEADINGS[3],\n  ...actions.map((a, i) => `${i + 1}. ${a}`),\n].join('\\n');\n\nconst pulseWords = words(pulse);\nif (pulseWords > MAX_PULSE_WORDS) problems.push(`The pulse is ${pulseWords} words; the limit is ${MAX_PULSE_WORDS}. Shorten the summaries, observation and actions.`);\nfor (const h of HEADINGS) if (!pulse.includes(h)) problems.push(`Pulse heading missing: ${h}`);\nfor (const q of facts.quotes) if (!pulse.includes(q.text)) problems.push(`A verified quote is missing from the pulse.`);\nconst llmPulseText = [...Object.values(summaries), observation, ...actions].join(' ');\nfor (const [re, what] of PII) if (re.test(llmPulseText)) problems.push(`The pulse contains ${what}; remove it.`);\n\n// ---------- fee explainer ----------\nconst bullets = (feeLlm.bullets || []).map((b) => ({ text: oneLine(b.text).replace(/^[-•*]\\s*/, ''), source: Number(b.source) }));\nif (bullets.length < 3 || bullets.length > MAX_BULLETS) problems.push(`The explainer must have 3–${MAX_BULLETS} bullets (got ${bullets.length}).`);\n\n// numbers in a bullet must be written in the page it cites (₹20, 0.1%, 18% …) — compared as\n// whole numbers, so \"15\" does not match inside \"0.015%\".\nconst NUM = /(?:₹|rs\\.?\\s?)\\s?\\d[\\d,]*(?:\\.\\d+)?|\\d+(?:\\.\\d+)?\\s?%|\\d+(?:\\.\\d+)?/gi;\nconst normNum = (raw) => raw.toLowerCase().replace(/rs\\.?\\s*/g, '₹').replace(/[\\s,]/g, '');\nfunction numbersIn(text) {\n  const set = new Set();\n  for (const raw of String(text).match(NUM) || []) {\n    const n = normNum(raw);\n    set.add(n);\n    set.add(n.replace(/^₹/, ''));\n  }\n  return set;\n}\nconst pageNums = Object.fromEntries(pages.pages.map((p) => [p.n, numbersIn(p.text)]));\n\nbullets.forEach((b, i) => {\n  const n = i + 1;\n  if (!pageNums[b.source]) problems.push(`Bullet ${n}: source must be 1 or 2.`);\n  if (words(b.text) > MAX_BULLET_WORDS) problems.push(`Bullet ${n} is longer than ${MAX_BULLET_WORDS} words.`);\n  const advice = b.text.match(ADVICE);\n  if (advice) problems.push(`Bullet ${n} uses the advice/opinion word \"${advice[0]}\". Keep it facts-only.`);\n  for (const [re, what] of PII) if (re.test(b.text)) problems.push(`Bullet ${n} contains ${what}.`);\n  for (const raw of b.text.match(NUM) || []) {\n    const num = normNum(raw);\n    if (pageNums[b.source] && pageNums[b.source].has(num)) continue;\n    const elsewhere = Object.values(pageNums).some((set) => set.has(num));\n    problems.push(elsewhere\n      ? `Bullet ${n}: \"${raw.trim()}\" is not on page ${b.source}; set source to the page that has it.`\n      : `Bullet ${n}: \"${raw.trim()}\" is not written on either official page. Use only the pages' numbers.`);\n  }\n});\n\nconst links = pages.sources.map((s) => `[${s.title}](${s.url})`);\nif (links.length !== 2 || !pages.sources.every((s) => /^https:\\/\\//.test(s.url))) problems.push('The explainer needs exactly 2 official https links.');\nconst lastChecked = `Last checked: ${facts.run_date_label}`;\nconst explainer = [\n  `## ${facts.fee_issue.fee_name}: what the charges are`,\n  ...bullets.map((b) => `- ${b.text}`),\n  '',\n  `Sources: ${links.join(' · ')}`,\n  lastChecked,\n].join('\\n');\n\n// ---------- result ----------\nif (problems.length) {\n  if (facts.attempt >= 2) {\n    throw new Error(`Outputs still fail checks after one retry — stopping before approval:\\n- ${problems.join('\\n- ')}`);\n  }\n  return [{ json: { passed: false, attempt: facts.attempt, retry_problems: problems } }];\n}\n\nconst subject = `Weekly Product Pulse + Customer Clarification — ${facts.run_date_label}`;\nconst emailBody = [\n  'Hi team,',\n  '',\n  pulse,\n  '',\n  '---',\n  '',\n  'Customer clarification (fee explainer snippet):',\n  '',\n  explainer,\n  '',\n  '(Draft created by the Groww Review Pulse workflow after approval. Not sent automatically.)',\n].join('\\n');\n\nreturn [{\n  json: {\n    passed: true,\n    attempt: facts.attempt,\n    pulse_words: pulseWords,\n    weekly_pulse_md: pulse,\n    fee_explainer_md: explainer,\n    // the 6 fields the doc entry needs\n    doc_fields: {\n      date: facts.run_date,\n      top_themes: facts.top.map((t) => `${t.name} (${t.count})`).join('; '),\n      weekly_pulse: pulse,\n      identified_fee_issue: `${facts.fee_issue.fee_name} — ${facts.fee_issue.mentions} reviews (${facts.fee_issue.low_rated} rated 1–2★). ${facts.fee_issue.what_users_think}`,\n      explanation_bullets: bullets.map((b) => `- ${b.text}`).join('\\n'),\n      source_links: pages.sources.map((s) => s.url).join('\\n'),\n    },\n    email: { subject, body: emailBody },\n    last_checked: lastChecked,\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "78742750-d5f2-4649-a173-017290d8b43f",
+      "name": "Outputs OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        1040
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "afccc285-1573-40cc-afb7-ff04bb9c4180",
+              "leftValue": "={{ $json.passed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4b994add-e96a-4ba4-a683-c427d444d810",
+      "name": "Build approval message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        1040
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Build approval message\"  (Run Once for All Items)\n// Input : the passed item from \"Check outputs\".\n// Output: ONE item with everything both approval channels show:\n//   review_html  -> Options > Form Description of the \"Review and approve\" form page\n//                   (the Custom HTML field can't take expressions, the description can)\n//   email_subject / email_text -> Gmail \"Send message and wait for approval\" (schedule runs)\n// Checked in n8n's source (n8n-nodes-base 3.6): the form description is sanitised to a short\n// list of tags (h1–h6, p, ul/ol/li, b/strong, i/em, a, br, table, code, pre, span, div) — no\n// <blockquote>, <hr> or <style>. The approval email HTML-escapes its message and shows it as\n// plain text with line breaks, so the email gets a plain-text version. All text from the LLM\n// and from reviews is HTML-escaped before it goes into the form HTML.\nconst checked = $input.first().json;\nif (checked.passed !== true) throw new Error('Approval can only be requested for outputs that passed the checks.');\nconst ctx = $('Set run context').first().json;\nconst facts = $('Pulse facts').first().json;\n\nconst esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst inline = (s) => esc(s)\n  .replace(/\\*\\*(.+?)\\*\\*/g, '<strong>$1</strong>')\n  .replace(/(^|[^*])\\*(?!\\s)(.+?)\\*/g, '$1<em>$2</em>')\n  .replace(/\\[([^\\]]+)\\]\\((https:\\/\\/[^)\\s]+)\\)/g, (m, t, u) => `<a href=\"${u.replace(/&amp;/g, '&')}\">${t}</a>`);\n\n// Small Markdown -> HTML for exactly the layout check_outputs.js produces.\nfunction mdToHtml(md) {\n  const out = [];\n  let list = null;\n  const close = () => { if (list) { out.push(`</${list}>`); list = null; } };\n  for (const line of md.split('\\n')) {\n    let m;\n    if (!line.trim()) { close(); continue; }\n    if (/^-{3,}$/.test(line.trim())) { close(); out.push('<hr>'); continue; }\n    if ((m = line.match(/^(#{1,3})\\s+(.*)$/))) { close(); const h = m[1].length + 1; out.push(`<h${h}>${inline(m[2])}</h${h}>`); continue; }\n    if ((m = line.match(/^>\\s?(.*)$/))) { close(); out.push(`<p><i>${inline(m[1])}</i></p>`); continue; }\n    if ((m = line.match(/^\\d+\\.\\s+(.*)$/))) { if (list !== 'ol') { close(); out.push('<ol>'); list = 'ol'; } out.push(`<li>${inline(m[1])}</li>`); continue; }\n    if ((m = line.match(/^-\\s+(.*)$/))) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul'; } out.push(`<li>${inline(m[1])}</li>`); continue; }\n    close();\n    out.push(`<p>${inline(line)}</p>`);\n  }\n  close();\n  return out.join('\\n');\n}\n\nconst pulseHtml = mdToHtml(checked.weekly_pulse_md);\nconst explainerHtml = mdToHtml(checked.fee_explainer_md);\nconst whatHappens = '<p><strong>If you approve:</strong> one entry is appended to the Google Doc “Groww Weekly Pulse Log” and one email <em>draft</em> is created in your Gmail (it is not sent). <strong>If you reject</strong>, nothing is written anywhere.</p>';\n\nconst DIVIDER = '<p>────────────</p>';\nconst review_html = [\n  `<p>Please review this week's output (run ${esc(facts.run_date_label)}, attempt ${checked.attempt}).</p>`,\n  DIVIDER,\n  pulseHtml,\n  DIVIDER,\n  explainerHtml,\n  DIVIDER,\n  whatHappens,\n].join('\\n');\n\n// Plain text for the Gmail approval email (Markdown symbols removed for readability).\nconst plain = (md) => md\n  .replace(/^#{1,3}\\s+/gm, '')\n  .replace(/\\*\\*(.+?)\\*\\*/g, '$1')\n  .replace(/(^|\\s)\\*(\\S.*?)\\*/g, '$1$2')\n  .replace(/^>\\s?/gm, '   ')\n  .replace(/\\[([^\\]]+)\\]\\((https:[^)\\s]+)\\)/g, '$1: $2');\nconst email_text = [\n  `The Groww Review Pulse for ${facts.run_date_label} is ready. Nothing has been written yet.`,\n  '',\n  'If you approve: one entry is appended to the Google Doc \"Groww Weekly Pulse Log\" and one email DRAFT is created in your Gmail (it is not sent). If you reject, nothing is written anywhere. With no answer within 48 hours, the run ends and nothing is written.',\n  '',\n  '────────────',\n  plain(checked.weekly_pulse_md),\n  '',\n  '────────────',\n  plain(checked.fee_explainer_md),\n].join('\\n');\n\n// What the MCP tools will write if approved (built here so the formatting lives in one node):\n//  - doc entry: plain text (Markdown symbols would look messy in Google Docs)\n//  - email draft: HTML (Gmail drafts can be HTML; quotes shown as blockquotes)\nconst doc_fields = {\n  ...checked.doc_fields,\n  weekly_pulse: plain(checked.doc_fields.weekly_pulse),\n  explanation_bullets: plain(checked.doc_fields.explanation_bullets) + '\\n' + checked.last_checked,\n};\nconst draft = {\n  subject: checked.email.subject,\n  body_html: mdToHtml(checked.email.body).replace(/<p><i>(.*?)<\\/i><\\/p>/g, '<blockquote>$1</blockquote>'),\n};\n\nreturn [{\n  json: {\n    ...checked,\n    doc_fields,\n    email: draft,\n    channel: ctx.channel === 'form' ? 'form' : 'schedule',\n    requested_at: new Date().toISOString(),\n    review_html,\n    email_subject: `Approve weekly pulse — ${facts.run_date_label}`,\n    email_text,\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "64b79224-4570-4c89-a596-4300a67e2e38",
+      "name": "Which approval channel?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1920,
+        1040
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "1c91d8b9-c8bf-4a37-a677-347e5fda8c11",
+                    "leftValue": "={{ $json.channel }}",
+                    "rightValue": "form",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "form"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "f56a5e83-6dcb-4a88-a287-d29329f148ed",
+                    "leftValue": "={{ $json.channel }}",
+                    "rightValue": "schedule",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "schedule"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7d549fe5-8c80-4585-ab1d-f661a61704df",
+      "name": "Review and approve",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.3,
+      "position": [
+        2160,
+        940
+      ],
+      "webhookId": "88fab4f9-8912-4d3a-a3ce-dff3d7427466",
+      "parameters": {
+        "operation": "page",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Decision",
+              "fieldType": "radio",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Approve — append to the doc and create the email draft"
+                  },
+                  {
+                    "option": "Reject — write nothing"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {
+          "formTitle": "Approve this week's pulse?",
+          "formDescription": "={{ $json.review_html }}",
+          "buttonLabel": "Submit decision"
+        }
+      }
+    },
+    {
+      "id": "f2fbfcdf-5ca5-4935-a130-a261e048c020",
+      "name": "Ask for approval by email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2160,
+        1140
+      ],
+      "webhookId": "74caf722-01e4-4242-a118-5f65a2a77c8b",
+      "parameters": {
+        "resource": "message",
+        "operation": "sendAndWait",
+        "sendTo": "={{ $('Set run context').first().json.approver_email }}",
+        "subject": "={{ $json.email_subject }}",
+        "message": "={{ $json.email_text }}",
+        "responseType": "approval",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Approve — write to doc + draft",
+            "disapproveLabel": "Reject"
+          }
+        },
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": 48,
+              "resumeUnit": "hours"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "5d4af437-8968-4446-a9e1-c9836d558390",
+      "name": "Read decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        1040
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Read decision\"  (Run Once for All Items)\n// Input : the item coming back from whichever approval node ran:\n//   form     -> \"Review and approve\" (n8n Form page) with field \"Decision\"\n//   schedule -> \"Ask for approval by email\" (Gmail, Send message and wait for approval)\n//               resumes with {data: {approved: true|false}}; after the 48 h limit it resumes\n//               with no decision (or the execution simply ends — also \"nothing written\").\n// Output: ONE item {approved, approval:{approved, channel, decision, at, record}, doc_fields, email}\n// Rule  : ONLY an explicit Approve counts. Reject, timeout, an empty or unexpected answer -> not approved.\nconst msg = $('Build approval message').first().json;\nconst input = $input.all();\nconst j = input.length ? (input[0].json || {}) : {};\n\nlet decision;\nif (msg.channel === 'form') {\n  const raw = String(j.Decision ?? j.decision ?? '').trim();\n  decision = /^approve\\b/i.test(raw) ? 'approved' : /^reject\\b/i.test(raw) ? 'rejected' : 'no_answer';\n} else {\n  const a = j.data?.approved ?? j.approved;\n  decision = a === true || a === 'true' ? 'approved' : a === false || a === 'false' ? 'rejected' : 'no_answer';\n}\nconst approved = decision === 'approved';\n\n// time of the decision, written in India time (e.g. 2026-12-19T10:42:00+05:30)\nconst now = new Date();\nconst ist = new Date(now.getTime() + 330 * 60000).toISOString().slice(0, 19) + '+05:30';\nconst how = msg.channel === 'form' ? 'the Run-now form review page' : 'the Gmail approval email';\nconst record = approved\n  ? `Approved via ${how} at ${ist}`\n  : decision === 'rejected'\n    ? `Rejected via ${how} at ${ist} — nothing written`\n    : `No answer via ${how} by ${ist} (48 h limit) — nothing written`;\n\nreturn [{\n  json: {\n    approved,\n    approval: { approved, channel: msg.channel, decision, at: ist, record },\n    // only passed on when approved, so later nodes cannot write anything by mistake\n    doc_fields: approved ? { ...msg.doc_fields, approval: record } : null,\n    email: approved ? msg.email : null,\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "d515d4c5-ef4e-4c2d-a06e-497aecdde6b8",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        1040
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d28ac579-ab03-4d61-ae14-68250eb7ca46",
+              "leftValue": "={{ $json.approved }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b34c8ce3-3400-4021-aee0-11987ad87990",
+      "name": "Prepare MCP calls",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1560
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Prepare MCP calls\"  (Run Once for All Items)\n// Sits on the TRUE branch of \"Approved?\". Builds the arguments for the two MCP Client nodes:\n//   \"MCP: append_to_doc\"       -> JSON input {{ $json.append_args }}\n//   \"MCP: create_email_draft\"  -> JSON input {{ $('Prepare MCP calls').first().json.draft_args }}\n// Second safety check: refuses to build anything unless the decision was an explicit approval.\nconst d = $input.first().json;\nif (d.approved !== true || !d.doc_fields || !d.email) {\n  throw new Error('Not approved — refusing to call the MCP tools. Nothing was written.');\n}\nconst f = d.doc_fields;\nconst REQUIRED = ['date', 'top_themes', 'weekly_pulse', 'identified_fee_issue', 'explanation_bullets', 'source_links'];\nconst missing = REQUIRED.filter((k) => !String(f[k] ?? '').trim());\nif (missing.length) throw new Error(`Doc fields missing: ${missing.join(', ')}`);\nif (!/^Weekly Product Pulse \\+ Customer Clarification — /.test(d.email.subject)) {\n  throw new Error('Email subject does not match the required format.');\n}\n\nreturn [{\n  json: {\n    approval: d.approval,\n    append_args: {\n      date: f.date,\n      top_themes: f.top_themes,\n      weekly_pulse: f.weekly_pulse,\n      identified_fee_issue: f.identified_fee_issue,\n      explanation_bullets: f.explanation_bullets,\n      source_links: f.source_links,\n      approval_note: d.approval.record,\n    },\n    draft_args: {\n      subject: d.email.subject,\n      body: d.email.body_html,\n    },\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "0feb18fd-a705-46af-a42d-c8408c7788e3",
+      "name": "MCP: append_to_doc",
+      "type": "@n8n/n8n-nodes-langchain.mcpClient",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        1560
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "serverTransport": "httpStreamable",
+        "endpointUrl": "={{ $('Set run context').first().json.mcp_url }}",
+        "authentication": "bearerAuth",
+        "tool": {
+          "__rl": true,
+          "mode": "id",
+          "value": "append_to_doc"
+        },
+        "inputMode": "json",
+        "jsonInput": "={{ $json.append_args }}",
+        "options": {
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "e02fff2c-5817-41de-ae45-bedd2529bb29",
+      "name": "MCP: create_email_draft",
+      "type": "@n8n/n8n-nodes-langchain.mcpClient",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        1560
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "serverTransport": "httpStreamable",
+        "endpointUrl": "={{ $('Set run context').first().json.mcp_url }}",
+        "authentication": "bearerAuth",
+        "tool": {
+          "__rl": true,
+          "mode": "id",
+          "value": "create_email_draft"
+        },
+        "inputMode": "json",
+        "jsonInput": "={{ $('Prepare MCP calls').first().json.draft_args }}",
+        "options": {
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "dd6fcfd0-943d-42c7-aeed-ccbcec1974ab",
+      "name": "Run record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        1560
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Run record\"  (Run Once for All Items)\n// After both MCP calls succeed. (If a tool fails, the MCP Client node stops the run with the\n// server's error, so this node only ever sees successes.)\n// Output: ONE item with a short record of the run + the text for the form's final \"Done\" page.\nconst ctx = $('Set run context').first().json;\nconst calls = $('Prepare MCP calls').first().json;\nconst facts = $('Pulse facts').first().json;\n\n// MCP Client output: {content: [{type: 'text', text: <parsed JSON or string>}], structuredContent?}\nconst firstText = (nodeName) => {\n  const j = $(nodeName).first().json;\n  const t = (j.content || []).find((c) => c.type === 'text');\n  return j.structuredContent ?? (t ? t.text : null);\n};\nconst docResult = firstText('MCP: append_to_doc');\nconst draftResult = firstText('MCP: create_email_draft');\nconst pick = (r, ...keys) => {\n  const obj = Array.isArray(r) ? r[0] : r;\n  if (!obj || typeof obj !== 'object') return null;\n  for (const k of keys) {\n    const v = k.split('.').reduce((o, p) => (o == null ? o : o[p]), obj);\n    if (v != null) return v;\n  }\n  return null;\n};\nconst draftId = pick(draftResult, 'id', 'draftId');\n\nconst record = {\n  run_date: ctx.run_date,\n  channel: ctx.channel,\n  analysed_reviews: facts.stats.analysed,\n  top_themes: calls.append_args.top_themes,\n  fee_issue: facts.fee_issue.fee_name,\n  approval: calls.approval.record,\n  doc_url: ctx.doc_url || null,\n  doc_appended: true,\n  email_draft_created: true,\n  email_draft_id: draftId,\n  email_subject: calls.draft_args.subject,\n};\n\nconst done_text = [\n  `Done. Approved and written on ${facts.run_date_label}.`,\n  '',\n  '1. One entry was appended to the Google Doc \"Groww Weekly Pulse Log\"' + (ctx.doc_url ? `: ${ctx.doc_url}` : '.'),\n  `2. An email draft was created in Gmail (not sent): \"${record.email_subject}\"` + (draftId ? ` (draft id ${draftId}).` : '.'),\n  '',\n  record.approval,\n].join('\\n');\n\nreturn [{ json: { ...record, done_text, doc_result: docResult } }];\n"
+      }
+    },
+    {
+      "id": "ebaa9d93-2296-4652-ad13-800ff307abb8",
+      "name": "Done: started from form?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        1560
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "56356ddf-9343-40b6-afe6-1bb0170946be",
+              "leftValue": "={{ $('Set run context').first().json.channel }}",
+              "rightValue": "form",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "780af8b9-4b62-48b3-a742-174c7f73c3b1",
+      "name": "Done page",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.3,
+      "position": [
+        1200,
+        1460
+      ],
+      "webhookId": "31558879-180c-45e1-a169-5aed3356845c",
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "Approved and written",
+        "completionMessage": "={{ $json.done_text }}"
+      }
+    },
+    {
+      "id": "ca524152-b680-4795-a98f-079a5f4f1a2c",
+      "name": "Finished (schedule run)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        1660
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "251ac741-fe55-443b-ae43-3bfae01bcf0c",
+      "name": "Stopped: started from form?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        1560
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "56356ddf-9343-40b6-afe6-1bb0170946be",
+              "leftValue": "={{ $('Set run context').first().json.channel }}",
+              "rightValue": "form",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ef7b00ea-913e-4a85-a06b-cebad5c85cce",
+      "name": "Rejected page",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.3,
+      "position": [
+        1920,
+        1460
+      ],
+      "webhookId": "80289ba2-ad7d-419b-ad65-21e00265b872",
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "Rejected — nothing written",
+        "completionMessage": "={{ $json.approval.record }}. Nothing was written to the Google Doc or Gmail."
+      }
+    },
+    {
+      "id": "c147f3b2-3410-4ce7-a623-a741a0d925a2",
+      "name": "Stopped — nothing written",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1920,
+        1660
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "16be49f5-283d-4f65-a423-3c2b519a3dde",
+      "name": "Note: setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -420
+      ],
+      "parameters": {
+        "content": "## ① Start + settings\n**Run now (form)** or **Every Friday 10:00** (Asia/Kolkata).\n\nOpen **Set run context** and replace the 3 `PASTE_…` values (`csv_url` already points to the CSV in this repo):\n- `approver_email` – your Gmail (Friday approvals)\n- `doc_url` – the \"Groww Weekly Pulse Log\" doc\n- `mcp_url` – workflow B's **Production URL**",
+        "width": 520,
+        "height": 300,
+        "color": 4
+      }
+    },
+    {
+      "id": "972b4d8c-5c18-4cc8-af17-3568b5e9d2b4",
+      "name": "Note: analysis",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        440,
+        -420
+      ],
+      "parameters": {
+        "content": "## ② Analyse reviews (8–12 weeks)\nClean → the AI names **≤ 5 themes + keywords** from ~65 reviews → **code places every review** in a theme and counts them (top 3 by count) → the AI picks 3 quotes → **code checks each quote word-for-word** against the CSV.\n\nCounts always come from code, never from the AI. Short **pauses** keep within Groq's free-plan limits (8K tokens/min).",
+        "width": 1700,
+        "height": 300,
+        "color": 7
+      }
+    },
+    {
+      "id": "589e37f0-6ad2-4d06-a51c-f7a3105e66e9",
+      "name": "Note: fee",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        220
+      ],
+      "parameters": {
+        "content": "## ③ Fee confusion + official sources\nCode flags charge-related reviews and **counts them by fee type**; the most-mentioned fee is the issue. The AI only writes one sentence about what users misunderstand.\nThe explainer uses **only the 2 official Groww pages** fetched here (run stops if a page fails).",
+        "width": 2000,
+        "height": 260,
+        "color": 5
+      }
+    },
+    {
+      "id": "a94d3b59-1e49-422c-a812-56d9dac6930d",
+      "name": "Note: write",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        740
+      ],
+      "parameters": {
+        "content": "## ④ Pulse (≤ 250 words) + fee explainer (≤ 6 bullets)\nThe AI writes short sentences; **code inserts every number, quote, link and \"Last checked\"** and checks word count, headings, advice words, personal data and that each number is on the cited page. **One retry**, then the run stops before approval.",
+        "width": 1500,
+        "height": 260,
+        "color": 6
+      }
+    },
+    {
+      "id": "842646fa-54f5-48af-a87e-1792b9273096",
+      "name": "Note: approval",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1640,
+        740
+      ],
+      "parameters": {
+        "content": "## ⑤ Approval gate (nothing is written before this)\n**Form runs** → review page with Approve / Reject.\n**Friday runs** → Gmail approval email, waits up to **48 h**.\nOnly an explicit **Approve** continues; Reject / timeout → nothing written.",
+        "width": 1250,
+        "height": 260,
+        "color": 3
+      }
+    },
+    {
+      "id": "5e7c28c3-5eb3-419b-a45a-9d0f7c233ce1",
+      "name": "Note: mcp",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        1260
+      ],
+      "parameters": {
+        "content": "## ⑥ MCP actions (approved runs only)\nCalls workflow B **Pulse Tools (MCP Server)** with a Bearer token:\n- `append_to_doc` → appends the entry to the Google Doc\n- `create_email_draft` → creates a Gmail **draft** (never sent)",
+        "width": 1000,
+        "height": 260,
+        "color": 4
+      }
+    }
+  ],
+  "connections": {
+    "Run now (form)": {
+      "main": [
+        [
+          {
+            "node": "Set run context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Friday 10:00": {
+      "main": [
+        [
+          {
+            "node": "Set run context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq · Discover themes": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Discover themes",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JSON · Discover themes": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Discover themes",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq · Pick quotes": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Pick quotes",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JSON · Pick quotes": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Pick quotes",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set run context": {
+      "main": [
+        [
+          {
+            "node": "Download reviews CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download reviews CSV": {
+      "main": [
+        [
+          {
+            "node": "Read CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read CSV": {
+      "main": [
+        [
+          {
+            "node": "Clean reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean reviews": {
+      "main": [
+        [
+          {
+            "node": "Sample for theme discovery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sample for theme discovery": {
+      "main": [
+        [
+          {
+            "node": "Discover themes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Discover themes": {
+      "main": [
+        [
+          {
+            "node": "Classify all reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify all reviews": {
+      "main": [
+        [
+          {
+            "node": "Count themes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Count themes": {
+      "main": [
+        [
+          {
+            "node": "Pause for Groq limit 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pause for Groq limit 1": {
+      "main": [
+        [
+          {
+            "node": "Pick quotes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick quotes": {
+      "main": [
+        [
+          {
+            "node": "Verify quotes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq · Describe fee confusion": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Describe fee confusion",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JSON · Describe fee confusion": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Describe fee confusion",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify quotes": {
+      "main": [
+        [
+          {
+            "node": "Flag charge reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flag charge reviews": {
+      "main": [
+        [
+          {
+            "node": "Group fee complaints",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Group fee complaints": {
+      "main": [
+        [
+          {
+            "node": "Pick fee issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick fee issue": {
+      "main": [
+        [
+          {
+            "node": "Pause for Groq limit 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pause for Groq limit 2": {
+      "main": [
+        [
+          {
+            "node": "Describe fee confusion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Describe fee confusion": {
+      "main": [
+        [
+          {
+            "node": "Official sources for fee",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Official sources for fee": {
+      "main": [
+        [
+          {
+            "node": "One item per source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per source": {
+      "main": [
+        [
+          {
+            "node": "Fetch official pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch official pages": {
+      "main": [
+        [
+          {
+            "node": "Official page text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq · Write pulse": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Write pulse",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JSON · Write pulse": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Write pulse",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq · Write fee explainer": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Write fee explainer",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JSON · Write fee explainer": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Write fee explainer",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Official page text": {
+      "main": [
+        [
+          {
+            "node": "Pulse facts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pulse facts": {
+      "main": [
+        [
+          {
+            "node": "Pause for Groq limit 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pause for Groq limit 3": {
+      "main": [
+        [
+          {
+            "node": "Write pulse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write pulse": {
+      "main": [
+        [
+          {
+            "node": "Pause for Groq limit 4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pause for Groq limit 4": {
+      "main": [
+        [
+          {
+            "node": "Write fee explainer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write fee explainer": {
+      "main": [
+        [
+          {
+            "node": "Check outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check outputs": {
+      "main": [
+        [
+          {
+            "node": "Outputs OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outputs OK?": {
+      "main": [
+        [
+          {
+            "node": "Build approval message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pulse facts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build approval message": {
+      "main": [
+        [
+          {
+            "node": "Which approval channel?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which approval channel?": {
+      "main": [
+        [
+          {
+            "node": "Review and approve",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask for approval by email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review and approve": {
+      "main": [
+        [
+          {
+            "node": "Read decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask for approval by email": {
+      "main": [
+        [
+          {
+            "node": "Read decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read decision": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Prepare MCP calls",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stopped: started from form?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare MCP calls": {
+      "main": [
+        [
+          {
+            "node": "MCP: append_to_doc",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MCP: append_to_doc": {
+      "main": [
+        [
+          {
+            "node": "MCP: create_email_draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MCP: create_email_draft": {
+      "main": [
+        [
+          {
+            "node": "Run record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run record": {
+      "main": [
+        [
+          {
+            "node": "Done: started from form?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Done: started from form?": {
+      "main": [
+        [
+          {
+            "node": "Done page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finished (schedule run)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stopped: started from form?": {
+      "main": [
+        [
+          {
+            "node": "Rejected page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stopped — nothing written",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

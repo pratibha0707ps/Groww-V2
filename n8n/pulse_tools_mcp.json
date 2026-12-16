@@ -1,0 +1,118 @@
+{
+  "name": "Pulse Tools (MCP Server)",
+  "nodes": [
+    {
+      "id": "fa34bc24-8821-434c-a9be-5983983f0960",
+      "name": "MCP Server Trigger",
+      "type": "@n8n/n8n-nodes-langchain.mcpTrigger",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "08aa3acf-5b8b-4043-a2cf-cb17fba1a92a",
+      "parameters": {
+        "authentication": "bearerAuth",
+        "path": "groww-pulse-tools",
+        "instructions": "Tools for the Groww weekly review pulse. Call them only after a human has approved the pulse in workflow A. append_to_doc appends one entry to the Google Doc \"Groww Weekly Pulse Log\". create_email_draft creates a Gmail DRAFT only; nothing is ever sent."
+      }
+    },
+    {
+      "id": "da0cbe60-0396-4283-aba2-3cd14018e8ea",
+      "name": "append_to_doc",
+      "type": "n8n-nodes-base.googleDocsTool",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        240
+      ],
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Append one approved weekly-pulse entry to the end of the Google Doc \"Groww Weekly Pulse Log\". Fields: date, top_themes, weekly_pulse, identified_fee_issue, explanation_bullets, source_links, approval_note. Only inserts text at the end of the document; never edits or deletes existing text.",
+        "resource": "document",
+        "operation": "update",
+        "documentURL": "PASTE_YOUR_GOOGLE_DOC_URL_HERE",
+        "simple": true,
+        "actionsUi": {
+          "actionFields": [
+            {
+              "object": "text",
+              "action": "insert",
+              "locationChoice": "endOfSegmentLocation",
+              "text": "={{ \"\\n\\n──────── Weekly Pulse — \" + $fromAI('date', 'Run date, YYYY-MM-DD', 'string') + \" ────────\\n\"\n + \"Top themes: \" + $fromAI('top_themes', 'Top 3 themes with review counts, separated by semicolons', 'string') + \"\\n\\n\"\n + \"Weekly pulse:\\n\" + $fromAI('weekly_pulse', 'The approved weekly pulse, plain text, max 250 words', 'string') + \"\\n\\n\"\n + \"Identified fee issue: \" + $fromAI('identified_fee_issue', 'The fee users are most confused about, with its review count', 'string') + \"\\n\\n\"\n + \"Explanation:\\n\" + $fromAI('explanation_bullets', 'The approved fee explainer: up to 6 bullet lines, then Sources and Last checked', 'string') + \"\\n\\n\"\n + \"Source links:\\n\" + $fromAI('source_links', 'The 2 official source URLs, one per line', 'string') + \"\\n\\n\"\n + $fromAI('approval_note', 'Who approved, how and when, e.g. Approved via the Run-now form review page at 2026-12-19T10:42:00+05:30', 'string') + \"\\n\" }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "46c7d601-2fcc-4478-a50b-374d37f67d81",
+      "name": "create_email_draft",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.1,
+      "position": [
+        160,
+        240
+      ],
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Create a Gmail DRAFT (never sends) addressed to the product team owner. Arguments: subject (\"Weekly Product Pulse + Customer Clarification — <date>\") and body (HTML: weekly pulse + fee explanation snippet).",
+        "resource": "draft",
+        "operation": "create",
+        "subject": "={{ $fromAI('subject', 'Email subject: Weekly Product Pulse + Customer Clarification — <date>', 'string') }}",
+        "emailType": "html",
+        "message": "={{ $fromAI('body', 'Email body in HTML: the approved weekly pulse and the fee explanation snippet', 'string') }}",
+        "options": {
+          "sendTo": "PASTE_YOUR_GMAIL_ADDRESS_HERE"
+        }
+      }
+    },
+    {
+      "id": "086a6542-df8e-4ed0-a3f6-a27dfa457eb3",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        -200
+      ],
+      "parameters": {
+        "width": 380,
+        "height": 360,
+        "content": "## Pulse Tools (MCP Server)\nExposes exactly **2 tools** to workflow A:\n- **append_to_doc** → Google Docs, insert text at the end of \"Groww Weekly Pulse Log\"\n- **create_email_draft** → Gmail **Create draft** only (there is no send step anywhere)\n\nProtected by a **Bearer token** (credential \"Groww pulse MCP token\"). Workflow A uses the same token.\n\nWorkflow A only calls these tools **after you click Approve**.\n\nAfter import: set the doc URL in append_to_doc and your Gmail in create_email_draft → Options → To, pick the 3 credentials, then **Publish**."
+      }
+    }
+  ],
+  "connections": {
+    "append_to_doc": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server Trigger",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "create_email_draft": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server Trigger",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

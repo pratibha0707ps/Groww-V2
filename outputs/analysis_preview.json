@@ -1,0 +1,226 @@
+{
+  "note": "LLM steps (themes + keywords, quotes, fee sentence) answered by the offline stand-in (tests/stand_in_llm.js); classification of every review, counts, quote checks and fee choice are the real n8n Code nodes.",
+  "run_date": "2026-12-16",
+  "stats": {
+    "total_rows": 10435,
+    "analysed": 3001,
+    "weeks": 12,
+    "date_from": "2026-09-23",
+    "date_to": "2026-12-15",
+    "avg_rating": 3.65,
+    "rating_mix": {
+      "1": 802,
+      "2": 102,
+      "3": 141,
+      "4": 267,
+      "5": 1689
+    },
+    "dropped": {
+      "out_of_window": 0,
+      "too_short": 7384,
+      "duplicate": 50
+    }
+  },
+  "keyword_report": [
+    {
+      "id": "t1",
+      "name": "Customer support & account issues",
+      "keyword_count": 14,
+      "source": "llm",
+      "matched_reviews": 212
+    },
+    {
+      "id": "t2",
+      "name": "Withdrawals, payments & missing money",
+      "keyword_count": 13,
+      "source": "llm",
+      "matched_reviews": 104
+    },
+    {
+      "id": "t3",
+      "name": "App performance & trading tools",
+      "keyword_count": 22,
+      "source": "llm",
+      "matched_reviews": 387
+    },
+    {
+      "id": "t4",
+      "name": "Brokerage & charges",
+      "keyword_count": 11,
+      "source": "llm",
+      "matched_reviews": 201
+    },
+    {
+      "id": "t5",
+      "name": "Easy to use for investing",
+      "keyword_count": 13,
+      "source": "llm",
+      "matched_reviews": 584
+    }
+  ],
+  "themes": [
+    {
+      "id": "t1",
+      "name": "Customer support & account issues",
+      "description": "Slow or unhelpful support, KYC, account activation, blocked or closed accounts.",
+      "count": 212,
+      "share": 7.1,
+      "avg_rating": 1.8
+    },
+    {
+      "id": "t2",
+      "name": "Withdrawals, payments & missing money",
+      "description": "Withdrawal delays, funds not credited, payment failures, unexplained deductions from balance.",
+      "count": 104,
+      "share": 3.5,
+      "avg_rating": 2.3
+    },
+    {
+      "id": "t3",
+      "name": "App performance & trading tools",
+      "description": "Freezes or lag in market hours, bugs after updates, charts, order execution and F&O screens.",
+      "count": 387,
+      "share": 12.9,
+      "avg_rating": 2.6
+    },
+    {
+      "id": "t4",
+      "name": "Brokerage & charges",
+      "description": "High, unclear or unexpected brokerage and other per-order charges.",
+      "count": 201,
+      "share": 6.7,
+      "avg_rating": 2.5
+    },
+    {
+      "id": "t5",
+      "name": "Easy to use for investing",
+      "description": "Praise for a simple, beginner-friendly app for stocks, SIPs and mutual funds.",
+      "count": 584,
+      "share": 19.5,
+      "avg_rating": 4.7
+    }
+  ],
+  "top3": [
+    "Easy to use for investing",
+    "App performance & trading tools",
+    "Customer support & account issues"
+  ],
+  "other_count": 1513,
+  "unassigned": 0,
+  "quotes": [
+    {
+      "theme": "t5",
+      "theme_name": "Easy to use for investing",
+      "review_id": "rv_00238",
+      "text": "The app has a simple, clean and user-friendly interface.",
+      "rating": 5,
+      "date": "2026-12-12",
+      "verified": true,
+      "source": "llm"
+    },
+    {
+      "theme": "t3",
+      "theme_name": "App performance & trading tools",
+      "review_id": "rv_04177",
+      "text": "For GTC orders the market price apears on the left but for delivery orders it appears on the right.",
+      "rating": 3,
+      "date": "2026-11-09",
+      "verified": true,
+      "source": "llm"
+    },
+    {
+      "theme": "t1",
+      "theme_name": "Customer support & account issues",
+      "review_id": "rv_09343",
+      "text": "One of the worst customer support experiences I have ever had with Groww.",
+      "rating": 1,
+      "date": "2026-09-30",
+      "verified": true,
+      "source": "fallback"
+    }
+  ],
+  "flagged_charge_reviews": 289,
+  "fee_issue": {
+    "fee_key": "brokerage_and_charges",
+    "fee_name": "Brokerage and other per-order charges",
+    "what_users_think": "Users do not see the full per-order charges (brokerage, taxes and other deductions) before trading, so trades that look profitable end with a smaller final amount.",
+    "mentions": 90,
+    "low_rated": 50,
+    "examples": [
+      {
+        "id": "rv_02705",
+        "rating": 1,
+        "date": "2026-11-20",
+        "text": "Please, guys, do not download the Groww app. The withdrawal process takes far too long. If someone needs their money urgently, they will have to wait a very long time just to get their own money back. That's why I strongly recommend not downloading this app. It also charges very high brokerage…"
+      },
+      {
+        "id": "rv_04181",
+        "rating": 1,
+        "date": "2026-11-09",
+        "text": "Grow charges excessively high fees for F&O trading, including brokerage, platform charges, and other hidden costs. Please review your charges and try to offer more competitive pricing. There are better trading apps available in the market with lower charges. You should work on improving your…"
+      },
+      {
+        "id": "rv_01538",
+        "rating": 1,
+        "date": "2026-12-01",
+        "text": "I am a profitable trader from 2 years across multiple platforms and here is my review - Don't get lost in the beautiful UX UI created by Groww. This app steals money, and during volatile days the risk team auto executes trades without any margin or buffer. Also, their auto-square off rules are…"
+      }
+    ],
+    "signal": "ok",
+    "described_by": "llm"
+  },
+  "all_fees": [
+    {
+      "fee_key": "brokerage_and_charges",
+      "fee_name": "Brokerage and other per-order charges",
+      "what_users_think": "Users are unsure what is charged per order (brokerage, taxes and other deductions) and find the final amount lower than expected.",
+      "mentions": 90,
+      "low_rated": 50
+    },
+    {
+      "fee_key": "mtf_interest",
+      "fee_name": "MTF / pledge interest and charges",
+      "what_users_think": "Users are surprised by interest or charges on MTF or pledged positions.",
+      "mentions": 26,
+      "low_rated": 18
+    },
+    {
+      "fee_key": "payment_or_withdrawal_charges",
+      "fee_name": "Payment, mandate or withdrawal charges",
+      "what_users_think": "Users see deductions linked to payments, mandates or withdrawals.",
+      "mentions": 12,
+      "low_rated": 11
+    },
+    {
+      "fee_key": "account_maintenance",
+      "fee_name": "Account maintenance charges",
+      "what_users_think": "Users think an annual or maintenance charge is being taken.",
+      "mentions": 12,
+      "low_rated": 4
+    },
+    {
+      "fee_key": "dp_charges",
+      "fee_name": "DP charges on selling",
+      "what_users_think": "Users do not expect a separate charge when they sell shares.",
+      "mentions": 4,
+      "low_rated": 3
+    },
+    {
+      "fee_key": "mutual_fund_charges",
+      "fee_name": "Mutual fund charges (exit load / expense ratio)",
+      "what_users_think": "Users are unsure about exit load or expense ratio on mutual funds.",
+      "mentions": 1,
+      "low_rated": 1
+    }
+  ],
+  "sources": [
+    {
+      "title": "Groww — Pricing (brokerage & charges)",
+      "url": "https://groww.in/pricing"
+    },
+    {
+      "title": "Groww Help — What are the different charges mentioned in the report?",
+      "url": "https://groww.in/help/brokerage-and-taxes/charges-for-delivery/what-are-the-different-charges-mentioned-in-the-report"
+    }
+  ]
+}

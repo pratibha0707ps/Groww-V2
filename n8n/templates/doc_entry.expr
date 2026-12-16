@@ -1,0 +1,7 @@
+={{ "\n\n──────── Weekly Pulse — " + $fromAI('date', 'Run date, YYYY-MM-DD', 'string') + " ────────\n"
+ + "Top themes: " + $fromAI('top_themes', 'Top 3 themes with review counts, separated by semicolons', 'string') + "\n\n"
+ + "Weekly pulse:\n" + $fromAI('weekly_pulse', 'The approved weekly pulse, plain text, max 250 words', 'string') + "\n\n"
+ + "Identified fee issue: " + $fromAI('identified_fee_issue', 'The fee users are most confused about, with its review count', 'string') + "\n\n"
+ + "Explanation:\n" + $fromAI('explanation_bullets', 'The approved fee explainer: up to 6 bullet lines, then Sources and Last checked', 'string') + "\n\n"
+ + "Source links:\n" + $fromAI('source_links', 'The 2 official source URLs, one per line', 'string') + "\n\n"
+ + $fromAI('approval_note', 'Who approved, how and when, e.g. Approved via the Run-now form review page at 2026-12-19T10:42:00+05:30', 'string') + "\n" }}

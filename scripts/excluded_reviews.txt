@@ -1,0 +1,4 @@
+# Reviews removed from the dataset on purpose (one per line: sha1 of the stored review text, then a reason).
+# Used by scripts/collect_reviews.py on every collection and on --remask.
+d27f614bf729520944b751c10ec04412e93c15ba  off-topic text full of private people's names (family members, a partner, an officer) that masking cannot catch
+e59a91f4d777fcd1ce74ff7cd9a0c810621f9640  two-word review that is only a person's name
