@@ -14,7 +14,7 @@ TASK 1 — Themes. Find AT MOST 5 themes describing what the reviews are about (
 - keywords: 10–25 lowercase words or short phrases users actually write about that theme, including Hinglish words and common misspellings you see (e.g. "withdrawl"). Specific words only — never generic ones like "app", "groww", "good", "bad", "worst", "money". No keyword in two themes.
 - Include a theme for praise / ease of use if the 4–5★ reviews show one.
 
-TASK 2 — Fee confusion. Code found that the most-mentioned fee is "{{ $json.fee.name }}" ({{ $json.fee.mentions }} reviews). Here are up to 10 of those reviews:
+TASK 2 — Fee confusion. Code found that the most-mentioned fee is "{{ $json.fee.name }}" ({{ $json.fee.mentions }} reviews). Here are up to 8 of those reviews:
 
 {{ $json.fee_examples_text }}
 

@@ -71,14 +71,15 @@ link('Every Friday 10:00', 'Settings');
 add({ name: 'Download reviews CSV', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [X(2), 0], ...RETRY, parameters: { method: 'GET', url: '={{ $json.csv_url }}', options: { response: { response: { responseFormat: 'file' } } } } });
 add({ name: 'Read CSV', type: 'n8n-nodes-base.extractFromFile', typeVersion: 1, position: [X(3), 0], parameters: { operation: 'csv', binaryPropertyName: 'data', options: {} } });
 codeNode('Analyse reviews', '1_analyse_reviews.js', [X(4), 0]);
-ai('Find themes', '1_find_themes.md', [X(5), 0], 3000);
+ai('Find themes', '1_find_themes.md', [X(5), 0], 2500);
 codeNode('Count themes + pick quotes', '2_count_and_quote.js', [X(6), 0]);
 add({ name: 'Fetch official pages', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [X(7), 0], ...RETRY, parameters: { method: 'GET', url: '={{ $json.url }}', options: { response: { response: { responseFormat: 'text', outputPropertyName: 'data' } } } } });
 codeNode('Prepare writing', '3_prepare_writing.js', [X(8), 0]);
-add({ name: 'Pause 45s (Groq limit)', type: 'n8n-nodes-base.wait', typeVersion: 1.1, position: [X(9), 0], webhookId: id('wh:wait'), parameters: { resume: 'timeInterval', amount: 45, unit: 'seconds' } });
+// Groq's free plan counts tokens over a rolling 60 s window: wait it out fully between the 2 AI calls
+add({ name: 'Pause 65s (Groq limit)', type: 'n8n-nodes-base.wait', typeVersion: 1.1, position: [X(9), 0], webhookId: id('wh:wait'), parameters: { resume: 'timeInterval', amount: 65, unit: 'seconds' } });
 ai('Write pulse + explainer', '2_write_pulse_and_explainer.md', [X(10), 0], 2000);
 codeNode('Build + check', '4_build_and_check.js', [X(11), 0]);
-chain('Settings', 'Download reviews CSV', 'Read CSV', 'Analyse reviews', 'Find themes', 'Count themes + pick quotes', 'Fetch official pages', 'Prepare writing', 'Pause 45s (Groq limit)', 'Write pulse + explainer', 'Build + check');
+chain('Settings', 'Download reviews CSV', 'Read CSV', 'Analyse reviews', 'Find themes', 'Count themes + pick quotes', 'Fetch official pages', 'Prepare writing', 'Pause 65s (Groq limit)', 'Write pulse + explainer', 'Build + check');
 
 // ---------------- row 2: approval + MCP calls ----------------
 const R = 520;

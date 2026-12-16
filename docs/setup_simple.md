@@ -45,7 +45,7 @@ Do **Part 1** and **Part 2** of [`setup_n8n.md`](setup_n8n.md):
 
 ## 5. Run it
 1. Open **Run now (form)** → **Production URL** in a new tab → **Start analysis**.
-2. Wait ~2 minutes. There's a 45-second pause between the two AI steps to stay within Groq's free limits.
+2. Wait ~2–3 minutes. There's a 65-second pause between the two AI steps, because Groq's free plan counts tokens per rolling minute.
 3. Read the pulse + fee explainer → choose **Approve** → **Submit decision**.
 4. Check the end of your **Google Doc** and Gmail **Drafts** ("Weekly Product Pulse + Customer Clarification — <date>", not sent).
 

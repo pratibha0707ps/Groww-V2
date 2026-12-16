@@ -1,7 +1,7 @@
 // SIMPLE WORKFLOW · Code node "Analyse reviews"  (Run Once for All Items)
 // Input : one item per CSV row {review_id, date, rating, text, app_version, thumbs_up}
 // Does  : 1) keep reviews from the last 8–12 weeks, mask personal data, drop short/duplicate ones
-//         2) pick ~65 reviews for the AI to name the themes
+//         2) pick ~50 reviews for the AI to name the themes (kept small: Groq free plan, 8K tokens/min)
 //         3) find charge complaints, count them by fee type, pick the most-mentioned fee
 // Output: ONE item {reviews, stats, sample_text, fee, fee_examples_text, sources}
 const s = $('Settings').first().json;
@@ -43,11 +43,11 @@ const stats = {
   avg_rating: Math.round((reviews.reduce((a, r) => a + r.rating, 0) / reviews.length) * 100) / 100,
 };
 
-// ---------- 2. sample for the AI (50 low-rated + 15 high-rated, most helpful first) ----------
+// ---------- 2. sample for the AI (40 low-rated + 10 high-rated, most helpful first) ----------
 const byHelp = (a, b) => b.thumbs_up - a.thumbs_up;
-const low = reviews.filter((r) => r.rating <= 3).sort(byHelp).slice(0, 50);
-const high = reviews.filter((r) => r.rating >= 4 && r.text.split(' ').length >= 8).sort(byHelp).slice(0, 15);
-const sample_text = [...low, ...high].map((r) => `(${r.rating}★) ${cut(r.text, 200)}`).join('\n');
+const low = reviews.filter((r) => r.rating <= 3).sort(byHelp).slice(0, 40);
+const high = reviews.filter((r) => r.rating >= 4 && r.text.split(' ').length >= 8).sort(byHelp).slice(0, 10);
+const sample_text = [...low, ...high].map((r) => `(${r.rating}★) ${cut(r.text, 180)}`).join('\n');
 
 // ---------- 3. fee confusion: flag, group by fee type (each review counted once), pick top ----------
 const CHARGE = /charge[sd]?|charging|\bfees?\b|deduct|brokerage|\bdp\b|\bamc\b|maintenance|\bgst\b|stamp duty|exit load|pledge|\bmtf\b|interest|mandate|hidden|extra (money|amount|charge)|platform fee|square[- ]?off|convenience fee|transaction (charge|fee)|\bstt\b/i;
@@ -94,7 +94,7 @@ return [{
       charge_reviews: flagged.length,
       other_fees: counts.slice(1).filter((c) => c.ids.length).map((c) => `${c.name} (${c.ids.length})`).join('; '),
     },
-    fee_examples_text: ex.slice(0, 10).map((r) => `(${r.rating}★) ${cut(r.text, 250)}`).join('\n'),
+    fee_examples_text: ex.slice(0, 8).map((r) => `(${r.rating}★) ${cut(r.text, 200)}`).join('\n'),
     sources: SOURCES[top.key] || [P.pricing, P.fees],
   },
 }];

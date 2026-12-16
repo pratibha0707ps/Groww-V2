@@ -28,7 +28,7 @@ return [{ json: { output: {
 const drop = new Set(['Groq · Find themes', 'JSON · Find themes', 'Groq · Write pulse + explainer', 'JSON · Write pulse + explainer', 'Every Friday 10:00']);
 Object.assign(byName['Run now (form)'], { type: 'n8n-nodes-base.manualTrigger', typeVersion: 1, parameters: {} });
 delete byName['Run now (form)'].webhookId;
-byName['Pause 45s (Groq limit)'].parameters.amount = 1;
+byName['Pause 65s (Groq limit)'].parameters.amount = 1;
 
 const set = byName.Settings.parameters.assignments.assignments;
 const sv = (k, v) => { set.find((x) => x.name === k).value = v; };
