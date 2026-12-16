@@ -210,6 +210,8 @@ The logic is written **once in JavaScript** (exactly what goes into the n8n Code
 
 ---
 
+**16 Dec:** `docs/setup_n8n.md` written (accounts → credentials → import B → import A → first run → deliverables → troubleshooting). Repo: https://github.com/pratibha0707ps/Groww-V2
+
 ## Phase 7 — Import, connect, end-to-end runs 👤 + 🛠
 
 Guide: `docs/setup_n8n.md` (screenshots + exact clicks).

@@ -36,10 +36,10 @@ Friday 10:00 ───┘
 - Counts are always computed in code, never by the AI. The AI makes ~6 small calls per run (fits Groq's free plan).
 
 ## How to run
-**In n8n (the real run)**
+**In n8n (the real run)**: step-by-step guide with screenshots-to-take in [`docs/setup_n8n.md`](docs/setup_n8n.md).
 1. Import both JSON files into n8n (Cloud trial or self-hosted).
 2. Create credentials: **Groq** (API key), **Google Docs** and **Gmail** (OAuth), and **Bearer Auth** (any long random token) used by both workflows.
-3. Workflow B: set the doc URL in `append_to_doc`, your Gmail in `create_email_draft` → Options → To, pick the credentials, **Publish**, and copy the MCP Server Trigger's **Production URL**.
+3. Workflow B: set the doc URL in `append_to_doc`, your Gmail in `create_email_draft` → Options → To Email, pick the credentials, **Publish**, and copy the MCP Server Trigger's **Production URL**.
 4. Workflow A: in **Set run context** fill `approver_email`, `doc_url`, `mcp_url` (the CSV link already points to this repo), pick the credentials, **Publish**.
 5. Open the **Run now** form URL → wait ~2 minutes → review → **Approve** → check the Google Doc and Gmail **Drafts**.
 
