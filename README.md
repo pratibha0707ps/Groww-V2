@@ -36,7 +36,9 @@ Friday 10:00 ───┘
 - Counts are always computed in code, never by the AI. The AI makes ~6 small calls per run (fits Groq's free plan).
 
 ## How to run
-**In n8n (the real run)**: step-by-step guide with screenshots-to-take in [`docs/setup_n8n.md`](docs/setup_n8n.md).
+**Simplest: one workflow to paste.** [`n8n/groww_pulse_simple.json`](n8n/groww_pulse_simple.json) does everything in one workflow (2 AI steps, approval, and the MCP server + its 2 tools at the bottom). Guide: [`docs/setup_simple.md`](docs/setup_simple.md).
+
+**Full version (two workflows, more granular steps)**: step-by-step guide with screenshots-to-take in [`docs/setup_n8n.md`](docs/setup_n8n.md).
 1. Import both JSON files into n8n (Cloud trial or self-hosted).
 2. Create credentials: **Groq** (API key), **Google Docs** and **Gmail** (OAuth), and **Bearer Auth** (any long random token) used by both workflows.
 3. Workflow B: set the doc URL in `append_to_doc`, your Gmail in `create_email_draft` → Options → To Email, pick the credentials, **Publish**, and copy the MCP Server Trigger's **Production URL**.

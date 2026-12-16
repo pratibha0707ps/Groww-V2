@@ -4,8 +4,8 @@
   "private": true,
   "description": "Milestone 5: weekly Groww review pulse + fee explainer as n8n workflows (with an MCP approval gate).",
   "scripts": {
-    "build": "node n8n/build/build_workflow_a.js && node n8n/build/build_workflow_b.js",
-    "test": "node --test tests/test_analysis.js tests/test_outputs.js tests/test_approval.js tests/test_mcp.js tests/test_workflow_a.js",
+    "build": "node n8n/build/build_workflow_a.js && node n8n/build/build_workflow_b.js && node n8n/build/build_workflow_simple.js",
+    "test": "node --test tests/test_analysis.js tests/test_outputs.js tests/test_approval.js tests/test_mcp.js tests/test_workflow_a.js tests/test_simple.js",
     "preview": "node tests/run_analysis.js && node tests/make_previews.js"
   }
 }

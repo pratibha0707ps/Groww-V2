@@ -1,0 +1,978 @@
+{
+  "name": "Groww Review Pulse (simple)",
+  "nodes": [
+    {
+      "id": "690a16d6-63ef-4fc4-a932-deed3faec847",
+      "name": "Run now (form)",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        -100
+      ],
+      "webhookId": "29042548-7dbc-4b65-a514-011654ddfe56",
+      "parameters": {
+        "formTitle": "Groww Weekly Review Pulse",
+        "formDescription": "Analyses recent Groww Play Store reviews and shows you the weekly pulse + fee explainer to approve. Nothing is written before you approve.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Weeks to analyse",
+              "fieldType": "number",
+              "defaultValue": "12",
+              "placeholder": "8 to 12",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "buttonLabel": "Start analysis"
+        }
+      }
+    },
+    {
+      "id": "9926a268-e0f5-49b3-a53e-c62c0c239d42",
+      "name": "Every Friday 10:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                5
+              ],
+              "triggerAtHour": 10,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "670e0479-b464-4c89-a8ce-1bbafcc79c0d",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d52963d3-10a7-4bc5-aa56-213159dcafa4",
+              "name": "run_date",
+              "value": "={{ $now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "66abd856-6b06-4f1b-a125-3edcfa69a5dc",
+              "name": "weeks",
+              "value": "={{ Math.min(12, Math.max(8, Number($json['Weeks to analyse'] ?? 12) || 12)) }}",
+              "type": "number"
+            },
+            {
+              "id": "a60392a1-2537-4f24-aa7c-063a09a05baf",
+              "name": "channel",
+              "value": "={{ ($json.submittedAt !== undefined || $json['Weeks to analyse'] !== undefined) ? 'form' : 'schedule' }}",
+              "type": "string"
+            },
+            {
+              "id": "753793f6-884a-40c0-a399-227cec2bfde5",
+              "name": "csv_url",
+              "value": "https://raw.githubusercontent.com/pratibha0707ps/Groww-V2/main/data/groww_reviews.csv",
+              "type": "string"
+            },
+            {
+              "id": "ad55d2ba-4cfd-4337-a538-286dbb0514ae",
+              "name": "approver_email",
+              "value": "PASTE_YOUR_GMAIL_ADDRESS_HERE",
+              "type": "string"
+            },
+            {
+              "id": "8af42705-d0f6-410a-a677-6fb91fd68e97",
+              "name": "mcp_url",
+              "value": "PASTE_THIS_WORKFLOWS_MCP_PRODUCTION_URL_HERE",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "87fb6a9d-2d9a-480f-a2bb-4d188270d01c",
+      "name": "Download reviews CSV",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.csv_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "dac1df85-4c0a-413f-a0f5-bef5a05d38cd",
+      "name": "Read CSV",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "csv",
+        "binaryPropertyName": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "55ecdd81-962e-41b9-add4-59e6b2692782",
+      "name": "Analyse reviews",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// SIMPLE WORKFLOW · Code node \"Analyse reviews\"  (Run Once for All Items)\n// Input : one item per CSV row {review_id, date, rating, text, app_version, thumbs_up}\n// Does  : 1) keep reviews from the last 8–12 weeks, mask personal data, drop short/duplicate ones\n//         2) pick ~65 reviews for the AI to name the themes\n//         3) find charge complaints, count them by fee type, pick the most-mentioned fee\n// Output: ONE item {reviews, stats, sample_text, fee, fee_examples_text, sources}\nconst s = $('Settings').first().json;\nconst weeks = Math.min(12, Math.max(8, Number(s.weeks) || 12));\nconst runDate = new Date(s.run_date + 'T00:00:00Z');\nconst cutoff = new Date(runDate.getTime() - weeks * 7 * 864e5);\n\n// ---------- 1. clean ----------\nconst PII = [\n  [/[\\w.+-]+@[\\w-]+\\.[\\w.]+/g, '[removed email]'],\n  [/\\b[A-Z]{5}\\d{4}[A-Z]\\b/g, '[removed id]'],\n  [/(?:\\+91[\\s-]?)?\\b[6-9]\\d{9}\\b/g, '[removed phone]'],\n  [/\\b\\d{4}\\s\\d{4}\\s\\d{4}\\b/g, '[removed id]'],\n  [/\\b\\d{9,18}\\b/g, '[removed number]'],\n  [/@\\s?(?![Gg][Rr][Oo][Ww][Ww]?\\b)[A-Z][a-z]+(?:\\s[A-Z][a-z]+)?/g, '@[removed name]'],\n  [/\\b([Mm]y [Nn]ame [Ii]s|MY NAME IS|[Mm]yself)\\s+[A-Z][a-z]+(?:\\s[A-Z][a-z]+)?/g, '$1 [removed name]'],\n  [/\\b((?:[Mm]rs?|MRS?|[Mm]s|[Mm]iss|[Ss]hri|[Ss]mt)\\.?)\\s+[A-Za-z][a-z]+(?:\\s(?!(?:who|is|was|from|and|the|of|has|had|said|sir)\\b)[A-Za-z][a-z]+){0,2}/g, '$1 [removed name]'],\n];\nconst mask = (t) => PII.reduce((a, [re, rep]) => a.replace(re, rep), t);\nconst cut = (t, n) => (t.length > n ? t.slice(0, n).replace(/\\s+\\S*$/, '') + '…' : t);\n\nconst seen = new Set();\nconst reviews = [];\nfor (const { json: r } of $input.all()) {\n  const date = String(r.date || '').slice(0, 10);\n  const d = new Date(date + 'T00:00:00Z');\n  if (!(d >= cutoff && d <= runDate)) continue;\n  const text = mask(String(r.text || '').replace(/\\s+/g, ' ').trim());\n  if (text.split(' ').length < 4) continue;\n  const key = text.toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();\n  if (seen.has(key)) continue;\n  seen.add(key);\n  reviews.push({ id: String(r.review_id), date, rating: Number(r.rating), text: cut(text, 300), thumbs_up: Number(r.thumbs_up) || 0 });\n}\nif (reviews.length < 100) throw new Error(`Only ${reviews.length} usable reviews in the last ${weeks} weeks — check the CSV link in Settings.`);\nconst dates = reviews.map((r) => r.date).sort();\nconst stats = {\n  analysed: reviews.length, weeks, date_from: dates[0], date_to: dates[dates.length - 1],\n  avg_rating: Math.round((reviews.reduce((a, r) => a + r.rating, 0) / reviews.length) * 100) / 100,\n};\n\n// ---------- 2. sample for the AI (50 low-rated + 15 high-rated, most helpful first) ----------\nconst byHelp = (a, b) => b.thumbs_up - a.thumbs_up;\nconst low = reviews.filter((r) => r.rating <= 3).sort(byHelp).slice(0, 50);\nconst high = reviews.filter((r) => r.rating >= 4 && r.text.split(' ').length >= 8).sort(byHelp).slice(0, 15);\nconst sample_text = [...low, ...high].map((r) => `(${r.rating}★) ${cut(r.text, 200)}`).join('\\n');\n\n// ---------- 3. fee confusion: flag, group by fee type (each review counted once), pick top ----------\nconst CHARGE = /charge[sd]?|charging|\\bfees?\\b|deduct|brokerage|\\bdp\\b|\\bamc\\b|maintenance|\\bgst\\b|stamp duty|exit load|pledge|\\bmtf\\b|interest|mandate|hidden|extra (money|amount|charge)|platform fee|square[- ]?off|convenience fee|transaction (charge|fee)|\\bstt\\b/i;\nconst FEES = [   // specific fees first, the broad brokerage rule after them, payments last\n  ['dp_charges', 'DP charges on selling', /\\bdp\\b|depository|demat (charge|fee)/i],\n  ['mtf_interest', 'MTF / pledge interest and charges', /\\bmtf\\b|pledge|margin (trading|funding)|\\binterest\\b(?!ed|ing)/i],\n  ['mutual_fund_charges', 'Mutual fund charges (exit load / expense ratio)', /exit load|expense ratio|\\bter\\b/i],\n  ['account_maintenance', 'Account maintenance charges', /\\bamc\\b|maintenance (charge|fee)|annual (maintenance|charge|fee)/i],\n  ['brokerage_and_charges', 'Brokerage and other per-order charges', /brokerage|per[- ]?order|charges? (on|for) (buy|sell|every|each|f&o|fno|intraday|option|delivery|trade)|square[- ]?off|hidden (charge|fee)|other (charges|deductions)|transaction (charge|fee)|\\bstt\\b|stamp duty|platform fee|\\bgst\\b/i],\n  ['payment_or_withdrawal_charges', 'Payment, mandate or withdrawal charges', /withdraw|mandate|autopay|\\bupi\\b|payment (charge|fee)|convenience fee/i],\n];\nconst flagged = reviews.filter((r) => CHARGE.test(r.text));\nconst counts = FEES.map(([key, name]) => ({ key, name, ids: [] }));\nfor (const r of flagged) {\n  const i = FEES.findIndex(([, , re]) => re.test(r.text));\n  if (i >= 0) counts[i].ids.push(r.id);\n}\ncounts.sort((a, b) => b.ids.length - a.ids.length);\nconst top = counts[0];\nif (!top || top.ids.length === 0) throw new Error('No fee-related reviews found in this window.');\nconst byId = Object.fromEntries(reviews.map((r) => [r.id, r]));\nconst ex = top.ids.map((id) => byId[id]).sort((a, b) => a.rating - b.rating || b.thumbs_up - a.thumbs_up);\n\n// two official Groww pages per fee type (opened and checked 16 Dec 2026)\nconst P = {\n  pricing: { title: 'Groww — Pricing (brokerage & charges)', url: 'https://groww.in/pricing' },\n  report: { title: 'Groww Help — What are the different charges mentioned in the report?', url: 'https://groww.in/help/brokerage-and-taxes/charges-for-delivery/what-are-the-different-charges-mentioned-in-the-report' },\n  stocks: { title: 'Groww — Pricing: Stocks', url: 'https://groww.in/pricing/stocks' },\n  fees: { title: 'Groww Help — What fees does Groww charge?', url: 'https://groww.in/help/payments/payments-charges/what-fees-does-groww-charge--58' },\n};\nconst SOURCES = {\n  brokerage_and_charges: [P.pricing, P.report], dp_charges: [P.report, P.pricing], mtf_interest: [P.stocks, P.pricing],\n  account_maintenance: [P.stocks, P.pricing], payment_or_withdrawal_charges: [P.fees, P.pricing], mutual_fund_charges: [P.pricing, P.fees],\n};\n\nreturn [{\n  json: {\n    reviews,\n    stats,\n    sample_text,\n    fee: {\n      key: top.key, name: top.name, mentions: top.ids.length,\n      low_rated: ex.filter((r) => r.rating <= 2).length,\n      charge_reviews: flagged.length,\n      other_fees: counts.slice(1).filter((c) => c.ids.length).map((c) => `${c.name} (${c.ids.length})`).join('; '),\n    },\n    fee_examples_text: ex.slice(0, 10).map((r) => `(${r.rating}★) ${cut(r.text, 250)}`).join('\\n'),\n    sources: SOURCES[top.key] || [P.pricing, P.fees],\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "029a2b94-aed7-4f70-a32e-236fef3bbc98",
+      "name": "Find themes",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        1100,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "promptType": "define",
+        "text": "=Here is a sample of the most helpful of {{ $json.stats.analysed }} recent reviews (mostly 1–3★, some 4–5★), one per line:\n\n{{ $json.sample_text }}\n\nTASK 1 — Themes. Find AT MOST 5 themes describing what the reviews are about (a product area or experience). Code will place every one of the ~3,000 reviews into a theme using your keywords.\n- Each theme: id (\"t1\"…\"t5\"), name (≤ 6 words), one-line neutral description.\n- keywords: 10–25 lowercase words or short phrases users actually write about that theme, including Hinglish words and common misspellings you see (e.g. \"withdrawl\"). Specific words only — never generic ones like \"app\", \"groww\", \"good\", \"bad\", \"worst\", \"money\". No keyword in two themes.\n- Include a theme for praise / ease of use if the 4–5★ reviews show one.\n\nTASK 2 — Fee confusion. Code found that the most-mentioned fee is \"{{ $json.fee.name }}\" ({{ $json.fee.mentions }} reviews). Here are up to 10 of those reviews:\n\n{{ $json.fee_examples_text }}\n\nIn fee_confusion, write ONE neutral sentence (max 35 words) on what users misunderstand or do not expect about this charge. Describe the confusion, not whether the charge is fair. No numbers of reviews, names or advice.",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "You analyse Google Play reviews of the Groww investing app for an internal product report.\n- Use ONLY the reviews given. Do not invent facts, numbers or names.\n- Neutral wording; no advice.\n- Reply with JSON that matches the schema, nothing else."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "6ac8ba90-fcbd-4b63-aaae-eee990bbad62",
+      "name": "Groq · Find themes",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        1020,
+        200
+      ],
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {
+          "temperature": 0.1,
+          "maxTokensToSample": 3000
+        }
+      }
+    },
+    {
+      "id": "9a0cc91b-94b7-4ccc-ad8f-208514032d33",
+      "name": "JSON · Find themes",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        1180,
+        200
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"themes\": {\n      \"type\": \"array\", \"minItems\": 3, \"maxItems\": 5,\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"id\": {\"type\": \"string\"},\n          \"name\": {\"type\": \"string\"},\n          \"description\": {\"type\": \"string\"},\n          \"keywords\": {\"type\": \"array\", \"minItems\": 5, \"maxItems\": 25, \"items\": {\"type\": \"string\"}}\n        },\n        \"required\": [\"id\", \"name\", \"description\", \"keywords\"]\n      }\n    },\n    \"fee_confusion\": {\"type\": \"string\"}\n  },\n  \"required\": [\"themes\", \"fee_confusion\"]\n}"
+      }
+    },
+    {
+      "id": "f4c2138e-d90e-4d0d-ae5d-24327d5557d0",
+      "name": "Count themes + pick quotes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// SIMPLE WORKFLOW · Code node \"Count themes + pick quotes\"  (Run Once for All Items)\n// Input : \"Find themes\" AI output {output: {themes: [{id, name, description, keywords[]}], fee_confusion}}\n// Does  : 1) places EVERY review in the theme whose keywords it matches most (no match -> other)\n//         2) counts per theme, average rating, top 3 (ties -> lower rating)\n//         3) picks 1 real quote per top theme: a whole sentence (8–20 words) copied from the most\n//            helpful review of that theme -> exact by construction, never paraphrased\n// Output: TWO items (one per official page to fetch), each {url, title}; the analysis is in item 1\nconst a = $('Analyse reviews').first().json;\nconst ai = $input.first().json.output ?? $input.first().json;\nconst themes = (ai.themes || []).slice(0, 5);\nif (!themes.length) throw new Error('The AI returned no themes.');\n\nconst GENERIC = new Set(['app', 'groww', 'grow', 'good', 'bad', 'worst', 'best', 'nice', 'money', 'please', 'very', 'not', 'the', 'and', 'use', 'user', 'users']);\nconst esc = (w) => w.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\nconst rules = themes.map((t) => {\n  let words = (t.keywords || []).map((k) => String(k).toLowerCase().trim()).filter((k) => k.length >= 2 && !GENERIC.has(k));\n  if (words.length < 3) words = words.concat((`${t.name} ${t.description}`.toLowerCase().match(/[a-z&]{4,}/g) || []).filter((w) => !GENERIC.has(w)));\n  words = [...new Set(words)];\n  return { ...t, words, res: words.map((w) => new RegExp(`(^|[^a-z0-9])${esc(w)}(s|es|al|als|ed|ing)?(?![a-z0-9])`, 'i')) };\n});\n\n// ---------- 1 + 2. classify every review and count ----------\nconst stat = Object.fromEntries(rules.map((t) => [t.id, { reviews: [] }]));\nlet other = 0;\nfor (const r of a.reviews) {\n  const text = r.text.toLowerCase();\n  let best = null; let bestScore = 0;\n  for (const t of rules) {\n    const score = t.res.reduce((n, re) => n + (re.test(text) ? 1 : 0), 0);\n    if (score > bestScore) { best = t; bestScore = score; }\n  }\n  if (best) stat[best.id].reviews.push(r); else other++;\n}\nconst total = a.reviews.length;\nconst rows = rules.map((t) => {\n  const rs = stat[t.id].reviews;\n  return {\n    id: t.id, name: t.name, description: t.description, count: rs.length,\n    share: Math.round((rs.length / total) * 1000) / 10,\n    avg_rating: rs.length ? Math.round((rs.reduce((x, r) => x + r.rating, 0) / rs.length) * 10) / 10 : null,\n    words: t.words,\n  };\n}).sort((x, y) => y.count - x.count || (x.avg_rating ?? 5) - (y.avg_rating ?? 5));\nconst top3 = rows.filter((t) => t.count > 0).slice(0, 3);\nif (top3.length < 3) throw new Error('Fewer than 3 themes have reviews — run again.');\n\n// ---------- 3. one real quote per top theme ----------\nconst used = new Set();\nconst quotes = top3.map((t) => {\n  const negative = (t.avg_rating ?? 3) < 3.5;\n  const stems = new Set(t.words.flatMap((w) => w.split(' ')).map((w) => w.slice(0, 5)));\n  const pool = stat[t.id].reviews\n    .filter((r) => !used.has(r.id) && !r.text.includes('[removed') && (negative ? r.rating <= 3 : r.rating >= 4))\n    .sort((x, y) => y.thumbs_up - x.thumbs_up);\n  for (const r of pool.slice(0, 30)) {\n    const sentences = r.text.split(/(?<=[.!?])\\s+/).filter((x) => !x.endsWith('…') && !/^(and|but|so|also|then|or|because)\\b/i.test(x) && x.split(' ').length >= 8 && x.split(' ').length <= 20);\n    if (!sentences.length) continue;\n    const score = (x) => (x.toLowerCase().match(/[a-z]{3,}/g) || []).filter((w) => stems.has(w.slice(0, 5))).length;\n    const best = sentences.map((x) => ({ x, n: score(x) })).sort((p, q) => q.n - p.n)[0];\n    if (best.n === 0) continue;\n    used.add(r.id);\n    return { theme: t.name, text: best.x, rating: r.rating, date: r.date };\n  }\n  throw new Error(`No suitable quote found for theme \"${t.name}\".`);\n});\n// every quote is a substring of a real review (double check)\nfor (const q of quotes) if (!a.reviews.some((r) => r.text.includes(q.text))) throw new Error('Quote check failed.');\n\nconst analysis = {\n  top3: top3.map(({ words, ...t }) => t),\n  all_themes: rows.map(({ words, ...t }) => t),\n  other_count: other,\n  quotes,\n  fee: { ...a.fee, what_users_think: String(ai.fee_confusion || '').replace(/\\s+/g, ' ').trim() },\n};\nreturn a.sources.map((src, i) => ({ json: { url: src.url, title: src.title, ...(i === 0 ? { analysis } : {}) } }));\n"
+      }
+    },
+    {
+      "id": "ab12e447-3928-42e8-abe4-fe26bc32011c",
+      "name": "Fetch official pages",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "a45c5dd2-9a26-4f68-aaf6-36c0154936c8",
+      "name": "Prepare writing",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// SIMPLE WORKFLOW · Code node \"Prepare writing\"  (Run Once for All Items)\n// Input : 2 items from \"Fetch official pages\" (field `data` = page HTML), same order as the sources\n// Output: ONE item {facts_text, pages_text, pages, ...} for the second AI step\nconst s = $('Settings').first().json;\nconst a = $('Analyse reviews').first().json;\nconst c = $('Count themes + pick quotes').all();\nconst analysis = c[0].json.analysis;\n\nconst MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];\nconst fmt = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };\n\n// page HTML -> plain text, fee lines first, max 3,000 characters per page\nconst ENT = { '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '\"', '&#39;': \"'\", '&#8377;': '₹', '&#x20b9;': '₹', '&rsquo;': '’' };\nconst toText = (html) => String(html || '')\n  .replace(/<(script|style|noscript|svg|head)[\\s\\S]*?<\\/\\1>/gi, ' ')\n  .replace(/<\\/(p|div|li|tr|h[1-6]|section|td|th)>|<br\\s*\\/?>/gi, '\\n')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/&[#\\w]+;/g, (e) => ENT[e.toLowerCase()] ?? ' ')\n  .replace(/[ \\t]+/g, ' ').replace(/\\s*\\n\\s*/g, '\\n').trim();\nconst FEE_LINE = /₹|%|brokerage|charge|fee|gst|stt|stamp|depository|\\bdp\\b|exchange|sebi|turnover|square|order|delivery|intraday|sell|buy|minimum/i;\nconst keep = (text, max = 3000) => {\n  const lines = text.split('\\n').filter(Boolean);\n  const pick = new Array(lines.length).fill(false);\n  let used = 0;\n  for (const test of [(l) => FEE_LINE.test(l), () => true]) {\n    lines.forEach((l, i) => { if (!pick[i] && test(l) && used + l.length < max) { pick[i] = true; used += l.length + 1; } });\n  }\n  return lines.filter((_, i) => pick[i]).join('\\n');\n};\nconst fetched = $input.all();\nif (fetched.length !== c.length) throw new Error(`Expected ${c.length} official pages, got ${fetched.length}.`);\nconst pages = fetched.map((it, i) => {\n  const text = keep(toText(it.json.data));\n  if (text.length < 200) throw new Error(`Official page ${c[i].json.url} returned too little text — stopping before approval.`);\n  return { n: i + 1, title: c[i].json.title, url: c[i].json.url, text };\n});\n\nconst facts_text = [\n  `Period: ${fmt(a.stats.date_from)} – ${fmt(a.stats.date_to)} (${a.stats.weeks} weeks); ${a.stats.analysed} reviews analysed; average ${a.stats.avg_rating}★.`,\n  'Top 3 themes (counts are final):',\n  ...analysis.top3.map((t) => `- ${t.id} \"${t.name}\": ${t.count} reviews (${t.share}%), average ${t.avg_rating}★ — ${t.description}`),\n  'Quotes already chosen (do not quote anything):',\n  ...analysis.quotes.map((q) => `- [${q.theme}] \"${q.text}\"`),\n  `Most confusing fee: ${analysis.fee.name} — ${analysis.fee.mentions} reviews (${analysis.fee.low_rated} rated 1–2★). What users think: ${analysis.fee.what_users_think}`,\n].join('\\n');\n\nreturn [{\n  json: {\n    run_date: s.run_date,\n    run_label: fmt(s.run_date),\n    period_label: `${fmt(a.stats.date_from)} – ${fmt(a.stats.date_to)}`,\n    stats: a.stats,\n    analysis,\n    pages,\n    facts_text,\n    pages_text: pages.map((p) => `=== PAGE ${p.n}: ${p.title} ===\\n${p.text}`).join('\\n\\n'),\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "0642de40-d7a7-4a57-a6d9-1374fa51380f",
+      "name": "Pause 45s (Groq limit)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        0
+      ],
+      "webhookId": "9dbcc2e5-622a-46ae-af7d-0baa609937f4",
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 45,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "294f6962-b73a-4f43-a4f8-de94818ced58",
+      "name": "Write pulse + explainer",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        2200,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "promptType": "define",
+        "text": "=THIS WEEK'S FACTS (counts are final; code adds all numbers, quotes and links to the final text):\n{{ $json.facts_text }}\n\nOFFICIAL GROWW PAGES (the only source for the fee explanation):\n{{ $json.pages_text }}\n\nWrite:\n1. theme_summaries — for each of the 3 themes (use its id), one sentence (max 18 words) on what users report. Don't repeat counts.\n2. key_observation — 1–2 sentences (max 40 words) linking the themes; mention the fee confusion and its review count exactly as given.\n3. action_ideas — exactly 3 concrete product/support actions (max 20 words each), each tied to a theme or the fee confusion, starting with a verb.\n4. bullets — 4–6 bullets (max 30 words each) that clear up the fee confusion using ONLY the official pages: what the charge is, when it applies, how much / how it is calculated (copy numbers exactly as written), what is added on top, where users can see it. Start each with its topic (e.g. \"Brokerage: …\"). source = 1 or 2, the page the fact came from.\nKeep summaries + observation + actions under 150 words in total.",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "You write a weekly internal pulse for Groww's product, support and leadership teams, and a short customer-facing explanation of one charge.\n- Use ONLY the facts and the two official pages given. If a page does not say something, leave it out.\n- Neutral and facts-only: no advice, no opinion on whether a charge is high or fair, no comparisons with other apps. Never use the words \"should\", \"recommend\", \"best\", \"advise\", \"cheap\" or \"expensive\".\n- No names, review IDs or quotes. Reply with JSON that matches the schema, nothing else."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "44f3011b-756e-4cf2-a211-b1bd151655b3",
+      "name": "Groq · Write pulse + explainer",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        2120,
+        200
+      ],
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {
+          "temperature": 0.1,
+          "maxTokensToSample": 2000
+        }
+      }
+    },
+    {
+      "id": "63f2953c-6484-499d-a3eb-7b96f4ffe453",
+      "name": "JSON · Write pulse + explainer",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        2280,
+        200
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"theme_summaries\": {\n      \"type\": \"array\", \"minItems\": 3, \"maxItems\": 3,\n      \"items\": {\"type\": \"object\", \"properties\": {\"theme_id\": {\"type\": \"string\"}, \"summary\": {\"type\": \"string\"}}, \"required\": [\"theme_id\", \"summary\"]}\n    },\n    \"key_observation\": {\"type\": \"string\"},\n    \"action_ideas\": {\"type\": \"array\", \"minItems\": 3, \"maxItems\": 3, \"items\": {\"type\": \"string\"}},\n    \"bullets\": {\n      \"type\": \"array\", \"minItems\": 3, \"maxItems\": 6,\n      \"items\": {\"type\": \"object\", \"properties\": {\"text\": {\"type\": \"string\"}, \"source\": {\"type\": \"integer\", \"enum\": [1, 2]}}, \"required\": [\"text\", \"source\"]}\n    }\n  },\n  \"required\": [\"theme_summaries\", \"key_observation\", \"action_ideas\", \"bullets\"]\n}"
+      }
+    },
+    {
+      "id": "13082d62-581b-431f-a605-2dcce0277521",
+      "name": "Build + check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// SIMPLE WORKFLOW · Code node \"Build + check\"  (Run Once for All Items)\n// Input : \"Write pulse + explainer\" AI output\n//         {output: {theme_summaries[3], key_observation, action_ideas[3], bullets[{text, source}]}}\n// Does  : builds the weekly pulse (≤ 250 words) and the fee explainer (≤ 6 bullets, 2 links,\n//         \"Last checked\") — every number, quote and link is inserted by code — then checks them.\n//         If any check fails the run STOPS here (before approval) and lists the problems.\n// Output: ONE item with the texts, what the approval step shows, and the MCP tool arguments.\nconst p = $('Prepare writing').first().json;\nconst ai = $input.first().json.output ?? $input.first().json;\nconst { analysis } = p;\nconst problems = [];\nconst one = (x) => String(x || '').replace(/\\s+/g, ' ').trim();\nconst words = (x) => (String(x).match(/[\\p{L}\\p{N}₹%][\\p{L}\\p{N}₹%.,'’\\-]*/gu) || []).length;\n\n// ---------- weekly pulse ----------\nconst summary = Object.fromEntries((ai.theme_summaries || []).map((t) => [t.theme_id, one(t.summary)]));\nconst actions = (ai.action_ideas || []).map(one).filter(Boolean);\nconst observation = one(ai.key_observation);\nconst pulse = [\n  `# Groww Weekly Review Pulse — ${p.run_label}`,\n  `*${p.stats.analysed.toLocaleString('en-IN')} Play Store reviews · ${p.period_label} · avg ${p.stats.avg_rating}★*`,\n  '',\n  '## Top themes',\n  ...analysis.top3.map((t, i) => `${i + 1}. **${t.name}** — ${t.count} reviews (${t.share}%), avg ${t.avg_rating}★. ${summary[t.id] || ''}`.trim()),\n  '',\n  '## What users are saying',\n  ...analysis.quotes.map((q) => `> \"${q.text}\" — ${q.rating}★, ${q.theme}`),\n  '',\n  '## Key observation',\n  observation,\n  '',\n  '## 3 action ideas',\n  ...actions.map((x, i) => `${i + 1}. ${x}`),\n].join('\\n');\nfor (const t of analysis.top3) if (!summary[t.id]) problems.push(`No summary for theme ${t.id}.`);\nif (actions.length !== 3) problems.push(`Need exactly 3 action ideas (got ${actions.length}).`);\nif (!observation.includes(String(analysis.fee.mentions))) problems.push(`Key observation must mention the fee count (${analysis.fee.mentions}).`);\nconst pulseWords = words(pulse);\nif (pulseWords > 250) problems.push(`Pulse is ${pulseWords} words (max 250).`);\n\n// ---------- fee explainer ----------\nconst bullets = (ai.bullets || []).map((b) => ({ text: one(b.text).replace(/^[-•*]\\s*/, ''), source: Number(b.source) }));\nif (bullets.length < 3 || bullets.length > 6) problems.push(`Explainer needs 3–6 bullets (got ${bullets.length}).`);\nconst ADVICE = /\\b(should|recommend\\w*|best|advis\\w*|cheap\\w*|expensive|you must|invest in|guarantee\\w*)\\b/i;\nconst NUM = /(?:₹|rs\\.?\\s?)\\s?\\d[\\d,]*(?:\\.\\d+)?|\\d+(?:\\.\\d+)?\\s?%|\\d+(?:\\.\\d+)?/gi;\nconst normNum = (x) => x.toLowerCase().replace(/rs\\.?\\s*/g, '₹').replace(/[\\s,]/g, '');\nconst numsOn = (text) => { const set = new Set(); for (const x of String(text).match(NUM) || []) { const n = normNum(x); set.add(n); set.add(n.replace(/^₹/, '')); } return set; };\nconst pageNums = Object.fromEntries(p.pages.map((pg) => [pg.n, numsOn(pg.text)]));\nbullets.forEach((b, i) => {\n  if (!pageNums[b.source]) problems.push(`Bullet ${i + 1}: source must be 1 or 2.`);\n  const adv = b.text.match(ADVICE);\n  if (adv) problems.push(`Bullet ${i + 1} uses the advice word \"${adv[0]}\".`);\n  for (const x of b.text.match(NUM) || []) if (pageNums[b.source] && !pageNums[b.source].has(normNum(x))) problems.push(`Bullet ${i + 1}: \"${x.trim()}\" is not on official page ${b.source}.`);\n});\nconst PII = /[\\w.+-]+@[\\w-]+\\.[\\w.]+|\\b[6-9]\\d{9}\\b|\\b\\d{9,18}\\b/;\nif (PII.test([observation, ...actions, ...Object.values(summary), ...bullets.map((b) => b.text)].join(' '))) problems.push('Personal data found in the AI text.');\n\nconst lastChecked = `Last checked: ${p.run_label}`;\nconst explainer = [\n  `## ${analysis.fee.name}: what the charges are`,\n  ...bullets.map((b) => `- ${b.text}`),\n  '',\n  `Sources: ${p.pages.map((pg) => `[${pg.title}](${pg.url})`).join(' · ')}`,\n  lastChecked,\n].join('\\n');\n\nif (problems.length) throw new Error(`Checks failed — nothing was sent for approval. Run again.\\n- ${problems.join('\\n- ')}`);\n\n// ---------- what approval shows + what the MCP tools receive ----------\nconst esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst inline = (x) => esc(x).replace(/\\*\\*(.+?)\\*\\*/g, '<strong>$1</strong>').replace(/(^|\\s)\\*(\\S.*?)\\*/g, '$1<em>$2</em>')\n  .replace(/\\[([^\\]]+)\\]\\((https:\\/\\/[^)\\s]+)\\)/g, (m, t, u) => `<a href=\"${u.replace(/&amp;/g, '&')}\">${t}</a>`);\nconst toHtml = (md, quoteTag) => {\n  const out = []; let list = null;\n  const close = () => { if (list) { out.push(`</${list}>`); list = null; } };\n  for (const line of md.split('\\n')) {\n    let m;\n    if (!line.trim()) { close(); continue; }\n    if (/^-{3,}$/.test(line)) { close(); out.push('<hr>'); continue; }\n    if ((m = line.match(/^(#{1,3})\\s+(.*)$/))) { close(); const h = m[1].length + 1; out.push(`<h${h}>${inline(m[2])}</h${h}>`); continue; }\n    if ((m = line.match(/^>\\s?(.*)$/))) { close(); out.push(quoteTag === 'blockquote' ? `<blockquote>${inline(m[1])}</blockquote>` : `<p><i>${inline(m[1])}</i></p>`); continue; }\n    if ((m = line.match(/^\\d+\\.\\s+(.*)$/))) { if (list !== 'ol') { close(); out.push('<ol>'); list = 'ol'; } out.push(`<li>${inline(m[1])}</li>`); continue; }\n    if ((m = line.match(/^-\\s+(.*)$/))) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul'; } out.push(`<li>${inline(m[1])}</li>`); continue; }\n    close(); out.push(`<p>${inline(line)}</p>`);\n  }\n  close(); return out.join('\\n');\n};\nconst plain = (md) => md.replace(/^#{1,3}\\s+/gm, '').replace(/\\*\\*(.+?)\\*\\*/g, '$1').replace(/(^|\\s)\\*(\\S.*?)\\*/g, '$1$2')\n  .replace(/^>\\s?/gm, '   ').replace(/\\[([^\\]]+)\\]\\((https:[^)\\s]+)\\)/g, '$1: $2');\nconst promise = 'If you approve: one entry is appended to the Google Doc \"Groww Weekly Pulse Log\" and one email DRAFT is created in Gmail (not sent). If you reject, nothing is written.';\nconst subject = `Weekly Product Pulse + Customer Clarification — ${p.run_label}`;\nconst emailMd = `Hi team,\\n\\n${pulse}\\n\\n---\\n\\nCustomer clarification (fee explainer snippet):\\n\\n${explainer}\\n\\n(Draft created after approval. Not sent automatically.)`;\n\nreturn [{\n  json: {\n    weekly_pulse_md: pulse,\n    fee_explainer_md: explainer,\n    pulse_words: pulseWords,\n    review_html: `<p>${esc(promise)}</p><p>────────────</p>${toHtml(pulse)}<p>────────────</p>${toHtml(explainer)}`,\n    email_subject: `Approve weekly pulse — ${p.run_label}`,\n    email_text: `The Groww Review Pulse for ${p.run_label} is ready. Nothing has been written yet.\\n\\n${promise} With no answer within 48 hours, nothing is written.\\n\\n────────────\\n${plain(pulse)}\\n\\n────────────\\n${plain(explainer)}`,\n    append_args: {\n      date: p.run_date,\n      top_themes: analysis.top3.map((t) => `${t.name} (${t.count})`).join('; '),\n      weekly_pulse: plain(pulse),\n      identified_fee_issue: `${analysis.fee.name} — ${analysis.fee.mentions} reviews (${analysis.fee.low_rated} rated 1–2★). ${analysis.fee.what_users_think}`,\n      explanation_bullets: `${bullets.map((b) => `- ${b.text}`).join('\\n')}\\n${lastChecked}`,\n      source_links: p.pages.map((pg) => pg.url).join('\\n'),\n    },\n    draft_args: { subject, body: toHtml(emailMd, 'blockquote') },\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "247a404e-936a-4a83-aead-7101025ca598",
+      "name": "Started from form?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        520
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f6065eee-cc5d-40d8-ac9b-b8b4ef2f8cc5",
+              "leftValue": "={{ $('Settings').first().json.channel === 'form' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "40a57a19-7f4c-445b-a568-90b3053e7345",
+      "name": "Approve on form",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.3,
+      "position": [
+        1320,
+        420
+      ],
+      "webhookId": "956d0fd5-c074-4630-aad5-14314a12b747",
+      "parameters": {
+        "operation": "page",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Decision",
+              "fieldType": "radio",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Approve — append to the doc and create the email draft"
+                  },
+                  {
+                    "option": "Reject — write nothing"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {
+          "formTitle": "Approve this week's pulse?",
+          "formDescription": "={{ $json.review_html }}",
+          "buttonLabel": "Submit decision"
+        }
+      }
+    },
+    {
+      "id": "f74ee8ec-1cdf-4db4-a115-61d6e6acf284",
+      "name": "Approve by email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        620
+      ],
+      "webhookId": "e38d850a-f889-44b4-a6ba-7d5ede41f846",
+      "parameters": {
+        "resource": "message",
+        "operation": "sendAndWait",
+        "sendTo": "={{ $('Settings').first().json.approver_email }}",
+        "subject": "={{ $json.email_subject }}",
+        "message": "={{ $json.email_text }}",
+        "responseType": "approval",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Approve — write to doc + draft",
+            "disapproveLabel": "Reject"
+          }
+        },
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": 48,
+              "resumeUnit": "hours"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "eb1b7166-0de8-4845-a9f3-d3438e096205",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        520
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "482207b1-3a94-4720-a88c-c73de89291df",
+              "leftValue": "={{ $json.Decision !== undefined ? String($json.Decision).startsWith('Approve') : $json.data?.approved === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "95ad6e45-7f1f-433c-a615-8c7db0d6c598",
+      "name": "MCP: append_to_doc",
+      "type": "@n8n/n8n-nodes-langchain.mcpClient",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        460
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "serverTransport": "httpStreamable",
+        "endpointUrl": "={{ $('Settings').first().json.mcp_url }}",
+        "authentication": "bearerAuth",
+        "tool": {
+          "__rl": true,
+          "mode": "id",
+          "value": "append_to_doc"
+        },
+        "inputMode": "json",
+        "jsonInput": "={{ Object.assign({}, $('Build + check').first().json.append_args, { approval_note: 'Approved via ' + ($json.Decision !== undefined ? 'the Run-now form review page' : 'the Gmail approval email') + ' at ' + $now.setZone('Asia/Kolkata').toFormat(\"yyyy-MM-dd'T'HH:mm:ssZZ\") }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "d4e5e1e3-b4e6-4db7-a208-ff959c765b30",
+      "name": "MCP: create_email_draft",
+      "type": "@n8n/n8n-nodes-langchain.mcpClient",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        460
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "serverTransport": "httpStreamable",
+        "endpointUrl": "={{ $('Settings').first().json.mcp_url }}",
+        "authentication": "bearerAuth",
+        "tool": {
+          "__rl": true,
+          "mode": "id",
+          "value": "create_email_draft"
+        },
+        "inputMode": "json",
+        "jsonInput": "={{ $('Build + check').first().json.draft_args }}",
+        "options": {
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "71cece9e-adc2-4d3d-a2c6-6e38721140fc",
+      "name": "Rejected — nothing written",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        640
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "b7de2562-25ce-4c19-a970-b90a9b328122",
+      "name": "MCP Server Trigger",
+      "type": "@n8n/n8n-nodes-langchain.mcpTrigger",
+      "typeVersion": 2,
+      "position": [
+        220,
+        1000
+      ],
+      "webhookId": "08aa3acf-5b8b-4043-a2cf-cb17fba1a92a",
+      "parameters": {
+        "authentication": "bearerAuth",
+        "path": "groww-pulse-tools",
+        "instructions": "Tools for the Groww weekly review pulse. Call them only after a human has approved the pulse in workflow A. append_to_doc appends one entry to the Google Doc \"Groww Weekly Pulse Log\". create_email_draft creates a Gmail DRAFT only; nothing is ever sent."
+      }
+    },
+    {
+      "id": "8be4061f-61dd-4ab6-ab59-b9bcaaffc87b",
+      "name": "append_to_doc",
+      "type": "n8n-nodes-base.googleDocsTool",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1220
+      ],
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Append one approved weekly-pulse entry to the end of the Google Doc \"Groww Weekly Pulse Log\". Fields: date, top_themes, weekly_pulse, identified_fee_issue, explanation_bullets, source_links, approval_note. Only inserts text at the end of the document; never edits or deletes existing text.",
+        "resource": "document",
+        "operation": "update",
+        "documentURL": "PASTE_YOUR_GOOGLE_DOC_URL_HERE",
+        "simple": true,
+        "actionsUi": {
+          "actionFields": [
+            {
+              "object": "text",
+              "action": "insert",
+              "locationChoice": "endOfSegmentLocation",
+              "text": "={{ \"\\n\\n──────── Weekly Pulse — \" + $fromAI('date', 'Run date, YYYY-MM-DD', 'string') + \" ────────\\n\"\n + \"Top themes: \" + $fromAI('top_themes', 'Top 3 themes with review counts, separated by semicolons', 'string') + \"\\n\\n\"\n + \"Weekly pulse:\\n\" + $fromAI('weekly_pulse', 'The approved weekly pulse, plain text, max 250 words', 'string') + \"\\n\\n\"\n + \"Identified fee issue: \" + $fromAI('identified_fee_issue', 'The fee users are most confused about, with its review count', 'string') + \"\\n\\n\"\n + \"Explanation:\\n\" + $fromAI('explanation_bullets', 'The approved fee explainer: up to 6 bullet lines, then Sources and Last checked', 'string') + \"\\n\\n\"\n + \"Source links:\\n\" + $fromAI('source_links', 'The 2 official source URLs, one per line', 'string') + \"\\n\\n\"\n + $fromAI('approval_note', 'Who approved, how and when, e.g. Approved via the Run-now form review page at 2026-12-19T10:42:00+05:30', 'string') + \"\\n\" }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "28249084-d15f-4936-acbd-7743f5982377",
+      "name": "create_email_draft",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.1,
+      "position": [
+        440,
+        1220
+      ],
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Create a Gmail DRAFT (never sends) addressed to the product team owner. Arguments: subject (\"Weekly Product Pulse + Customer Clarification — <date>\") and body (HTML: weekly pulse + fee explanation snippet).",
+        "resource": "draft",
+        "operation": "create",
+        "subject": "={{ $fromAI('subject', 'Email subject: Weekly Product Pulse + Customer Clarification — <date>', 'string') }}",
+        "emailType": "html",
+        "message": "={{ $fromAI('body', 'Email body in HTML: the approved weekly pulse and the fee explanation snippet', 'string') }}",
+        "options": {
+          "sendTo": "PASTE_YOUR_GMAIL_ADDRESS_HERE"
+        }
+      }
+    },
+    {
+      "id": "0eb0e62c-b5cb-4c2f-a0a8-b0a9c593daac",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -420
+      ],
+      "parameters": {
+        "content": "## ① Analyse (runs on the form or every Friday 10:00 IST)\n**Settings**: fill `approver_email` and `mcp_url` (this workflow's MCP Server Trigger **Production URL**). Code cleans the last 8–12 weeks of reviews and counts fee complaints → **AI 1** names ≤ 5 themes + keywords and describes the fee confusion → **code** puts every review in a theme, counts, takes the top 3 and copies 3 real quotes → official Groww pages → **AI 2** writes the pulse sentences + fee bullets → **code** builds the final text and checks it (≤ 250 words, ≤ 6 bullets, numbers on the official page, no advice/personal data).",
+        "width": 2700,
+        "height": 300,
+        "color": 7
+      }
+    },
+    {
+      "id": "77770e83-81ae-4af2-a88b-9c002bb16894",
+      "name": "Note 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1060,
+        220
+      ],
+      "parameters": {
+        "content": "## ② Approval → MCP actions\nForm runs approve on the **form page**; Friday runs get a **Gmail approval email** (waits 48 h). Only **Approve** reaches the two MCP calls; Reject / no answer → nothing is written. The email is only a **draft**.",
+        "width": 1300,
+        "height": 230,
+        "color": 3
+      }
+    },
+    {
+      "id": "3a9fc9ed-4690-4a4b-afc0-fc4510ba5535",
+      "name": "Note 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        770
+      ],
+      "parameters": {
+        "content": "## ③ MCP server (Bearer token)\nExposes exactly 2 tools to the MCP calls above: **append_to_doc** (Google Doc) and **create_email_draft** (Gmail draft, never sent). Set your doc URL in append_to_doc and your Gmail in create_email_draft → Options → To Email.",
+        "width": 900,
+        "height": 200,
+        "color": 4
+      }
+    }
+  ],
+  "connections": {
+    "Run now (form)": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Friday 10:00": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq · Find themes": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Find themes",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JSON · Find themes": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Find themes",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq · Write pulse + explainer": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Write pulse + explainer",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JSON · Write pulse + explainer": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Write pulse + explainer",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Download reviews CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download reviews CSV": {
+      "main": [
+        [
+          {
+            "node": "Read CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read CSV": {
+      "main": [
+        [
+          {
+            "node": "Analyse reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyse reviews": {
+      "main": [
+        [
+          {
+            "node": "Find themes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find themes": {
+      "main": [
+        [
+          {
+            "node": "Count themes + pick quotes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Count themes + pick quotes": {
+      "main": [
+        [
+          {
+            "node": "Fetch official pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch official pages": {
+      "main": [
+        [
+          {
+            "node": "Prepare writing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare writing": {
+      "main": [
+        [
+          {
+            "node": "Pause 45s (Groq limit)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pause 45s (Groq limit)": {
+      "main": [
+        [
+          {
+            "node": "Write pulse + explainer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write pulse + explainer": {
+      "main": [
+        [
+          {
+            "node": "Build + check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build + check": {
+      "main": [
+        [
+          {
+            "node": "Started from form?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Started from form?": {
+      "main": [
+        [
+          {
+            "node": "Approve on form",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Approve by email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approve on form": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approve by email": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "MCP: append_to_doc",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rejected — nothing written",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MCP: append_to_doc": {
+      "main": [
+        [
+          {
+            "node": "MCP: create_email_draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "append_to_doc": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server Trigger",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "create_email_draft": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server Trigger",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
