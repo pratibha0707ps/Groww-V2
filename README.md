@@ -38,6 +38,8 @@ Friday 10:00 ───┘
 ## How to run
 **Simplest: one workflow to paste.** [`n8n/groww_pulse_simple.json`](n8n/groww_pulse_simple.json) does everything in one workflow (2 AI steps, approval, and the MCP server + its 2 tools at the bottom). Guide: [`docs/setup_simple.md`](docs/setup_simple.md).
 
+**Orchestrator-agent version.** [`n8n/groww_pulse_agent.json`](n8n/groww_pulse_agent.json): one workflow where an **AI orchestrator agent** plans the analysis and writing and calls 3 code tools (`count_themes`, `get_fee_pages`, `check_draft`). Approval and the MCP writes stay fixed steps after the agent. Guide: [`docs/setup_agent.md`](docs/setup_agent.md).
+
 **Full version (two workflows, more granular steps)**: step-by-step guide with screenshots-to-take in [`docs/setup_n8n.md`](docs/setup_n8n.md).
 1. Import both JSON files into n8n (Cloud trial or self-hosted).
 2. Create credentials: **Groq** (API key), **Google Docs** and **Gmail** (OAuth), and **Bearer Auth** (any long random token) used by both workflows.
