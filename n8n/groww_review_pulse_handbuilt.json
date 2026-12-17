@@ -1,0 +1,631 @@
+{
+  "name": "Groww Review Pulse",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks"
+            }
+          ]
+        }
+      },
+      "id": "48f5244b-cf49-40e8-b21f-220ad9d8859d",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://raw.githubusercontent.com/pratibha0707ps/Groww-V2/main/data/groww_reviews.csv",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "903090ff-7215-4fe3-8c1f-bcf92f5e0766",
+      "name": "HTTP Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "0ee7377c-6a22-48bc-841d-2252afce242d",
+      "name": "Extract from File",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "78501f9b-e167-4ca2-be23-ff40f29585d4",
+              "leftValue": "={{ $json.rating }}",
+              "rightValue": 3,
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "65b0a747-82e3-498c-8c38-e95455256c9d",
+      "name": "Filter",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        672,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "maxItems": 150
+      },
+      "id": "cbffe90a-adf4-45f8-94b8-87e777ea5795",
+      "name": "Limit",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        896,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "fieldsToAggregate": {
+          "fieldToAggregate": [
+            {
+              "fieldToAggregate": "text"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0bd91b29-243e-427f-a348-1c16190db44c",
+      "name": "Aggregate",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Today is {{ $now.setZone('Asia/Kolkata').toFormat('dd LLL yyyy') }}.\nHere are {{ $json.text.length }} recent Groww Play Store reviews (rated 1–3★, newest first), one per line:\n{{ $json.text.join('\\n') }}",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You write Groww's weekly review pulse for the product, support and leadership teams.\n\n1. Group the reviews into AT MOST 5 themes. Count how many reviews belong to each theme (read them all; each review counts once). Pick the TOP 3 themes by count. Give exact whole-number counts, never \"~\" or \"about\".\n2. Pick 3 real user quotes, one per top theme. Copy each quote WORD FOR WORD from a review (8–20 words). Never include names, phone numbers, emails or IDs.\n3. Find the ONE charge or fee users are most confused about (e.g. brokerage, DP charges, per-order charges) and how many reviews mention it.\n4. FIRST call the read_official_page tool twice — once for https://groww.in/pricing and once for https://groww.in/help/brokerage-and-taxes/charges-for-delivery/what-are-the-different-charges-mentioned-in-the-report — then explain the fee using ONLY facts from those pages.\n\nWrite:\n- weekly_pulse: max 250 words, in Markdown with 4 sections: \"Top themes\" (3 themes with review counts), \"What users are saying\" (the 3 quotes), \"Key observation\" (mention the fee confusion and its count), \"3 action ideas\" (concrete, start with a verb).\n- explanation_bullets: max 6 bullets, neutral and facts-only, numbers copied exactly from the pages, no advice, never the words \"should\", \"recommend\", \"best\" or \"cheap\". End with a line \"Last checked: <today's date>\".\n- source_links: the 2 official URLs.\n\nWhen you are done, reply with ONLY a JSON object with these keys: date, top_themes, weekly_pulse, identified_fee_issue, explanation_bullets, source_links. All values are strings. No text before or after the JSON, no code fences.\n\nNever write \"approx.\", \"about\", \"~\" or \"counts are approximate\" — give exact whole numbers from the reviews you were given.\nQuotes must be copied word-for-word from a single review. Never add notes like \"(truncated)\".\nWrite weekly_pulse in plain text: no \"##\", no \"**\". Use section titles like \"Top themes:\" on their own line.\nexplanation_bullets: at most 6 bullets, then a final line \"Last checked: <date>\". Each bullet about a different charge related to the identified fee issue; no duplicates.\nweekly_pulse: 250 words or fewer."
+        }
+      },
+      "id": "a7efcc13-54eb-448b-8fb9-575670c6f853",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1344,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "claude-haiku-5-5",
+          "mode": "list",
+          "cachedResultName": "Claude Haiku 5.5"
+        },
+        "options": {
+          "maxTokensToSample": 8000,
+          "thinkingMode": "disabled"
+        }
+      },
+      "id": "5f7fae5e-684e-4978-bf41-871953243d34",
+      "name": "Anthropic Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.6,
+      "position": [
+        1232,
+        272
+      ],
+      "credentials": {
+        "anthropicApi": {
+          "id": null,
+          "name": "",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Reads an official Groww page. Only use these two URLs: https://groww.in/pricing and https://groww.in/help/brokerage-and-taxes/charges-for-delivery/what-are-the-different-charges-mentioned-in-the-report",
+        "url": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('URL', ``, 'string') }}",
+        "options": {},
+        "optimizeResponse": true,
+        "responseType": "html",
+        "onlyContent": true,
+        "truncateResponse": true,
+        "maxLength": 6000
+      },
+      "id": "add7f837-98b3-4e11-b5f0-6cd03639617b",
+      "name": "read_official_page",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        1712,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"date\": \"16 Dec 2026\",\n  \"top_themes\": \"Theme A (38); Theme B (34); Theme C (29)\",\n  \"weekly_pulse\": \"markdown text\",\n  \"identified_fee_issue\": \"Brokerage and other per-order charges — 27 reviews. Users don't see all charges before trading.\",\n  \"explanation_bullets\": \"- bullet\\n- bullet\\nLast checked: 16 Dec 2026\",\n  \"source_links\": \"https://groww.in/pricing\\nhttps://groww.in/help/...\"\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1488,
+        272
+      ],
+      "id": "0dfaab2d-fff3-4947-bdf9-68b292ffe342",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Subject', ``, 'string') }}",
+        "message": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Message', ``, 'string') }}",
+        "options": {
+          "sendTo": "YOUR_EMAIL@example.com"
+        }
+      },
+      "id": "efa75909-2d9f-4337-a8c5-853e2a556d0c",
+      "name": "create_email_draft",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        560
+      ],
+      "webhookId": "25de0993-7d45-42da-8f0d-808deb353535",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "zn3uj79SYKCbv3o3",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "sendTo": "YOUR_EMAIL@example.com",
+        "subject": "=Approve weekly pulse — {{ $json.output.date }}",
+        "message": "=Please review this week's Groww pulse. Nothing is written until you approve.\n\n{{ $json.output.weekly_pulse }}\n\nFEE ISSUE: {{ $json.output.identified_fee_issue }}\n\n{{ $json.output.explanation_bullets }}\n\nSources:\n{{ $json.output.source_links }}",
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "resumeAmount": 48
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1696,
+        16
+      ],
+      "id": "c67c803d-0bc3-4d30-9de0-c094feed6cfb",
+      "name": "Send message and wait for response",
+      "webhookId": "84a8e71a-d81f-4e0a-badd-1f6c1a795240",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "zn3uj79SYKCbv3o3",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "dc4c0d61-87fc-4599-b747-ecbfe4bb6487",
+              "leftValue": "={{ $json.data.approved }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1888,
+        32
+      ],
+      "id": "15c6da52-8bdf-4736-96c5-c56cd5c93062",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "authentication": "bearerAuth",
+        "path": "groww-pulse-tools"
+      },
+      "type": "@n8n/n8n-nodes-langchain.mcpTrigger",
+      "typeVersion": 2.1,
+      "position": [
+        -32,
+        304
+      ],
+      "id": "88d37585-763b-4820-9b52-258e8de2a8a2",
+      "name": "MCP Server Trigger",
+      "webhookId": "04fa4143-024a-40b2-bcbe-903fc9b578c8",
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "pWZNZyfC5zcLMaXy",
+          "name": "Bearer Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentURL": "YOUR_GOOGLE_DOC_URL",
+        "actionsUi": {
+          "actionFields": [
+            {
+              "action": "insert",
+              "text": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('actionFields0_Old_Text', ``, 'string') }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.googleDocsTool",
+      "typeVersion": 2,
+      "position": [
+        48,
+        560
+      ],
+      "id": "94c81442-a37b-4d48-b30e-4b5fdce27dc0",
+      "name": "append_to_doc",
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "DVdLnkeoB3qTlGdm",
+          "name": "Google Docs account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "endpointUrl": "https://YOUR_N8N_INSTANCE.app.n8n.cloud/mcp/groww-pulse-tools",
+        "authentication": "bearerAuth",
+        "tool": {
+          "__rl": true,
+          "value": "append_to_doc",
+          "mode": "list",
+          "cachedResultName": "append_to_doc"
+        },
+        "parameters": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "actionFields0_Old_Text": "=──── Weekly Pulse — {{ $('AI Agent').first().json.output.date }} ────\nTop themes:\n{{ $('AI Agent').first().json.output.top_themes }}\n\nWeekly pulse:\n{{ $('AI Agent').first().json.output.weekly_pulse }}\n\nIdentified fee issue: {{ $('AI Agent').first().json.output.identified_fee_issue }}\n\nExplanation:\n{{ $('AI Agent').first().json.output.explanation_bullets }}\n\nSource links:\n{{ $('AI Agent').first().json.output.source_links }}\n\nApproved via Gmail approval email at {{ $('Send message and wait for response').first().json.data.respondedAt }}"
+          },
+          "matchingColumns": [
+            "actionFields0_Old_Text"
+          ],
+          "schema": [
+            {
+              "id": "actionFields0_Old_Text",
+              "displayName": "actionFields0_Old_Text",
+              "defaultMatch": false,
+              "required": true,
+              "display": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.mcpClient",
+      "typeVersion": 1.1,
+      "position": [
+        2112,
+        -32
+      ],
+      "id": "f2a743c9-0ad5-4d34-bded-d930560040e6",
+      "name": "MCP Client",
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "pWZNZyfC5zcLMaXy",
+          "name": "Bearer Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "endpointUrl": "https://YOUR_N8N_INSTANCE.app.n8n.cloud/mcp/groww-pulse-tools",
+        "authentication": "bearerAuth",
+        "tool": {
+          "__rl": true,
+          "value": "create_email_draft",
+          "mode": "list",
+          "cachedResultName": "create_email_draft"
+        },
+        "parameters": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Subject": "=Weekly Product Pulse + Customer Clarification — {{ $('AI Agent').first().json.output.date }}",
+            "Message": "={{ \"Hi team,\\n\\n\" + $('AI Agent').first().json.output.weekly_pulse + \"\\n\\nCustomer clarification:\\n\" + $('AI Agent').first().json.output.explanation_bullets + \"\\n\\nSources:\\n\" + $('AI Agent').first().json.output.source_links }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Subject",
+              "displayName": "Subject",
+              "defaultMatch": false,
+              "required": true,
+              "display": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "Message",
+              "displayName": "Message",
+              "defaultMatch": false,
+              "required": true,
+              "display": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.mcpClient",
+      "typeVersion": 1.1,
+      "position": [
+        2336,
+        -32
+      ],
+      "id": "f1c60020-02b5-4cbb-ab6e-8b740e5c0fab",
+      "name": "MCP Client1",
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "pWZNZyfC5zcLMaXy",
+          "name": "Bearer Auth account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Filter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter": {
+      "main": [
+        [
+          {
+            "node": "Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit": {
+      "main": [
+        [
+          {
+            "node": "Aggregate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anthropic Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "read_official_page": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "create_email_draft": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server Trigger",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Send message and wait for response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send message and wait for response": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "MCP Client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "append_to_doc": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server Trigger",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MCP Client": {
+      "main": [
+        [
+          {
+            "node": "MCP Client1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "13fb3619-ad37-4dd2-bc2c-ce63f5976ad5",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "6ef5123f56da3d665e53a29a9dcf729de4e007ca5b34806a4de0ec59bf74be61"
+  },
+  "nodeGroups": [],
+  "id": "y60N2tYztuHPeDuW",
+  "tags": []
+}

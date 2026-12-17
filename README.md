@@ -8,6 +8,32 @@ then — **only after human approval** — appends the result to a Google Doc an
 
 > Design docs: [`Data/PRD.md`](Data/PRD.md) · [`Data/architecture.md`](Data/architecture.md) · [`Data/Implementation.md`](Data/Implementation.md)
 
+## Final workflow (the one submitted and demoed)
+[`n8n/groww_review_pulse_handbuilt.json`](n8n/groww_review_pulse_handbuilt.json): built by hand in n8n Cloud, run end to end on 17 Dec 2026. Real output: [`outputs/weekly_pulse_2026-12-17.md`](outputs/weekly_pulse_2026-12-17.md).
+
+```
+Schedule (weekly) ─► HTTP Request: reviews CSV from this repo ─► Extract from File (10,435 rows)
+   ─► Filter: rating ≤ 3 ─► Limit: 150 ─► Aggregate review texts
+   ─► AI Agent (Claude Haiku, Thinking off)
+        ├─ tool read_official_page: reads groww.in/pricing + the Groww help page on charges
+        └─ Structured Output Parser: date, top_themes, weekly_pulse, identified_fee_issue,
+                                     explanation_bullets, source_links
+   ─► Gmail "Send message and wait for response"  ← HUMAN APPROVAL (Approve / Decline, 48 h)
+   ─► If approved = true
+   ─► MCP Client ─► tool append_to_doc       (Google Doc: insert at end)
+   ─► MCP Client ─► tool create_email_draft  (Gmail draft, never sent)
+
+MCP Server Trigger (Bearer Auth, path groww-pulse-tools) exposes only those two tools.
+They are not attached to the AI Agent, so nothing can be written before approval.
+```
+
+**To run it yourself**
+1. In n8n: **Workflows → Import from File** → pick `groww_review_pulse_handbuilt.json`.
+2. Replace the placeholders: `YOUR_EMAIL@example.com` (approval node and `create_email_draft` → To Email), `YOUR_GOOGLE_DOC_URL` (`append_to_doc`), and `YOUR_N8N_INSTANCE` in both MCP Client URLs.
+3. Create and pick credentials: Anthropic (or n8n AI credits), Gmail OAuth, Google Docs OAuth, Bearer Auth (any long random token, the same one on the MCP Server Trigger and both MCP Clients).
+4. In **Anthropic Chat Model → Options**, keep **Thinking Mode: Disabled** (otherwise the answer comes back empty).
+5. **Publish** (the MCP Clients read the published tools), then **Execute**. Approve the email → check the Doc and Gmail **Drafts**.
+
 ## Data
 - **Source:** Google Play reviews of *Groww Stocks, Mutual Fund, IPO* (`com.nextbillion.groww`), English, India.
 - **Window:** 23 Sep – 15 Dec 2026 (12 weeks), **10,435 reviews** → [`data/groww_reviews.csv`](data/groww_reviews.csv), 50-row sample in [`data/groww_reviews_sample.csv`](data/groww_reviews_sample.csv), summary in [`data/reviews_summary.json`](data/reviews_summary.json).
@@ -18,7 +44,10 @@ pip install -r scripts/requirements.txt
 python scripts/collect_reviews.py            # last 12 weeks (8–12 allowed via --weeks)
 ```
 
-## How it works
+## Earlier versions (generated, more granular)
+The versions below were built first and are kept for reference; they are tested offline but the hand-built workflow above is the one that was run live.
+
+### How it works
 ```
 Run now (form) ─┐
                 ├─► Set run context ─► download CSV ─► clean (8–12 weeks)
@@ -35,7 +64,7 @@ Friday 10:00 ───┘
 - **Workflow B** [`n8n/pulse_tools_mcp.json`](n8n/pulse_tools_mcp.json): an **MCP Server Trigger** (Bearer token) exposing exactly two tools, `append_to_doc` and `create_email_draft`.
 - Counts are always computed in code, never by the AI. The AI makes ~6 small calls per run (fits Groq's free plan).
 
-## How to run
+### How to run the earlier versions
 **Simplest: one workflow to paste.** [`n8n/groww_pulse_simple.json`](n8n/groww_pulse_simple.json) does everything in one workflow (2 AI steps, approval, and the MCP server + its 2 tools at the bottom). Guide: [`docs/setup_simple.md`](docs/setup_simple.md).
 
 **Orchestrator-agent version.** [`n8n/groww_pulse_agent.json`](n8n/groww_pulse_agent.json): one workflow where an **AI orchestrator agent** plans the analysis and writing and calls 3 code tools (`count_themes`, `get_fee_pages`, `check_draft`). Approval and the MCP writes stay fixed steps after the agent. Guide: [`docs/setup_agent.md`](docs/setup_agent.md).
@@ -55,7 +84,9 @@ npm run build       # rebuilds both workflow JSONs from n8n/code/*.js and prompt
 ```
 
 ## Where MCP approval happens
-Nothing is written to Google Docs or Gmail until a person clicks **Approve**. The approval step sits between "write the pulse" and the two MCP tool calls, and it depends on how the run started:
+**Final workflow:** the Gmail node **"Send message and wait for response"** sits right after the AI Agent. It emails the approver **"Approve weekly pulse — <date>"** with the full pulse and fee explanation and **Approve / Decline** buttons, and the run pauses (up to 48 h). The **If** node continues only when `data.approved` is true; only then do the two MCP Clients call `append_to_doc` and `create_email_draft`. Decline or no answer → nothing is written. The approval time is saved at the end of each doc entry ("Approved via Gmail approval email at …").
+
+**Earlier versions:** nothing is written to Google Docs or Gmail until a person clicks **Approve**. The approval step sits between "write the pulse" and the two MCP tool calls, and it depends on how the run started:
 
 | Run started by | Where you approve | What you see |
 |----------------|-------------------|--------------|
@@ -68,7 +99,9 @@ Nothing is written to Google Docs or Gmail until a person clicks **Approve**. Th
 - Previews: [`outputs/approval_form_preview.html`](outputs/approval_form_preview.html), [`outputs/approval_email_preview.html`](outputs/approval_email_preview.html).
 
 ## Which fee issue was identified from reviews
-**Brokerage and other per-order charges.** Users say they can't see the full per-order charges (brokerage, exchange and regulatory fees, GST and similar deductions) before they trade, so trades that look profitable end up with a smaller final amount than they expected.
+**Live run (17 Dec 2026): brokerage and DP (depository) charges on trades, mentioned in 25 of the 150 low-rated reviews analysed.** Users describe charges as high, unclear, or deducted in ways they did not expect, such as DP charges on sell transactions and per-order brokerage. The explanation covers equity brokerage, DP charges per sell, pledge charges, auto square-off, F&O and GST, using only the two official pages below. Full text: [`outputs/weekly_pulse_2026-12-17.md`](outputs/weekly_pulse_2026-12-17.md).
+
+**Offline test run: brokerage and other per-order charges.** Users say they can't see the full per-order charges (brokerage, exchange and regulatory fees, GST and similar deductions) before they trade, so trades that look profitable end up with a smaller final amount than they expected.
 
 How it was found (code sorts every charge complaint by fee type and counts them; the AI only describes the confusion):
 - 289 of 3,002 analysed reviews (23 Sep – 15 Dec 2026) mention a charge or fee.
@@ -81,7 +114,10 @@ The explainer is written only from these two official pages:
 
 *(The figures come from the offline test run. The weekly n8n run recounts them each time.)*
 
-## Outputs (sample from the offline run)
+## Outputs
+**Live run, 17 Dec 2026:** [`outputs/weekly_pulse_2026-12-17.md`](outputs/weekly_pulse_2026-12-17.md) (pulse 203 words, 6 fee bullets + "Last checked", 2 official links). The same text was appended to the Google Doc and sent as a Gmail draft with subject "Weekly Product Pulse + Customer Clarification — 17 Dec 2026".
+
+**Offline run (samples):**
 [`weekly_pulse.md`](outputs/weekly_pulse.md) · [`fee_explainer.md`](outputs/fee_explainer.md) · [`doc_entry_preview.txt`](outputs/doc_entry_preview.txt) · [`email_draft.md`](outputs/email_draft.md) / [`email_draft_preview.html`](outputs/email_draft_preview.html) · [`analysis_preview.json`](outputs/analysis_preview.json)
 
-These use a clearly labelled stand-in for the AI wording; numbers, quotes and links come from the real code. The real Groq run's pulse, doc screenshot and email draft will be added after the n8n run.
+These use a clearly labelled stand-in for the AI wording; numbers, quotes and links come from the real code.
