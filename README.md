@@ -117,6 +117,17 @@ The explainer is written only from these two official pages:
 ## Outputs
 **Live run, 17 Dec 2026:** [`outputs/weekly_pulse_2026-12-17.md`](outputs/weekly_pulse_2026-12-17.md) (pulse 203 words, 6 fee bullets + "Last checked", 2 official links). The same text was appended to the Google Doc and sent as a Gmail draft with subject "Weekly Product Pulse + Customer Clarification — 17 Dec 2026".
 
+**Screenshots of the live run** (email address and photos blurred):
+
+| | |
+|---|---|
+| n8n workflow | [`01_n8n_workflow.png`](docs/screenshots/01_n8n_workflow.png) |
+| Approval email | [`02_approval_email_top.png`](docs/screenshots/02_approval_email_top.png) · [`03_approval_email_approve_button.png`](docs/screenshots/03_approval_email_approve_button.png) |
+| Google Doc entry | [`04_google_doc_entry_top.png`](docs/screenshots/04_google_doc_entry_top.png) · [`05_google_doc_entry_fee_explainer.png`](docs/screenshots/05_google_doc_entry_fee_explainer.png) · [`06_google_doc_entry_end.png`](docs/screenshots/06_google_doc_entry_end.png) |
+| Gmail draft (not sent) | [`07_gmail_draft_top.png`](docs/screenshots/07_gmail_draft_top.png) · [`08_gmail_draft_fee_explainer.png`](docs/screenshots/08_gmail_draft_fee_explainer.png) |
+
+![n8n workflow](docs/screenshots/01_n8n_workflow.png)
+
 **Offline run (samples):**
 [`weekly_pulse.md`](outputs/weekly_pulse.md) · [`fee_explainer.md`](outputs/fee_explainer.md) · [`doc_entry_preview.txt`](outputs/doc_entry_preview.txt) · [`email_draft.md`](outputs/email_draft.md) / [`email_draft_preview.html`](outputs/email_draft_preview.html) · [`analysis_preview.json`](outputs/analysis_preview.json)
 
